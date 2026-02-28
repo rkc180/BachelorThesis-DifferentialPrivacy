@@ -4,7 +4,7 @@ from BitStream import GPUBitBuffer, GPUBitBufferPRNG
 
 N = 10_000_000
 
-gen = csprng.create_random_device_generator("/dev/urandom")
+gen = csprng.create_random_device_generator("/dev/random")
 buf = GPUBitBuffer(gen)
 bufPRNG = GPUBitBufferPRNG()
 
