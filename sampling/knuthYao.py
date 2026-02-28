@@ -54,20 +54,20 @@ def build_probability_matrix(probabilities, max_bits=32):
 
     return matrix    
 
-probs = [0.5, 0.25, 0.25]
+# probs = [0.5, 0.25, 0.25]
 
-P = build_probability_matrix(probs, max_bits=64)
+# P = build_probability_matrix(probs, max_bits=64)
 
-print(P)
+# print(P)
 
-samples = []
+# samples = []
 
-for _ in range(1000000):
-    sample = knuth_yao_redraw(bitbuf, P)
-    samples.append(sample)
+# for _ in range(1000000):
+#     sample = knuth_yao_redraw(bitbuf, P)
+#     samples.append(sample)
 
-print(f"Sampling completed. Total samples: {len(samples):,.0f}")
-print(np.bincount(samples) / len(samples))
-print(f"{bitbuf.bits_used:,.0f} bits used")
-print("Average bits per sample:", bitbuf.bits_used / len(samples))
-print("Theoretical entropy:", -np.sum(probs * np.log2(probs)))
+# print(f"Sampling completed. Total samples: {len(samples):,.0f}")
+# print(np.bincount(samples) / len(samples))
+# print(f"{bitbuf.bits_used:,.0f} bits used")
+# print("Average bits per sample:", bitbuf.bits_used / len(samples))
+# print("Theoretical entropy:", -np.sum(probs * np.log2(probs)))
