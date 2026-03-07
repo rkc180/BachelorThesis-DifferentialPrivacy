@@ -1,28 +1,51 @@
+import time
+
 import numpy as np
 import torchcsprng as csprng
 from BitStream import GPUBitBuffer
-import scipy.stats as stats
 from knuthYao import build_probability_matrix, knuth_yao_redraw
+from buildDiscreteGaussian import build_discrete_gaussian_asymmetrical, build_discrete_gaussian_symmetrical
 
 gen = csprng.create_random_device_generator("/dev/random")
 bitbuf = GPUBitBuffer(gen, words_per_batch=1 << 16)
 
-def sample_snapped_point(fx, alpha, gamma, sensitivity):
+def sample_snapped_point(fx, alpha, gamma, sigma, symmetric=False, verbose=False):
     m = np.floor(fx / alpha - gamma + 0.5)
     r = (fx / alpha - gamma) - m
+    distribution_scale = alpha / sigma
 
     start_k = 0
+    neg_k = 0
+    pos_k = 0
     direction = "both"
 
     while True:
+        neg_k_max, pos_k_max, k_max = 0, 0, 0
         # Build appropriate distribution slice
-        outcomes, probabilities, k_max = build_discrete_gaussian(
-            alpha,
-            sensitivity,
-            r=r,
-            start_k=start_k,
-            direction=direction
-        )
+        if symmetric:
+            outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
+                r=r,
+                start_k=start_k,
+                direction=direction,
+                distribution_scale=distribution_scale,
+                mass_threshold=0.95
+            )
+        else:
+            outcomes, probabilities, neg_k_max, pos_k_max = build_discrete_gaussian_asymmetrical(
+                r=r,
+                pos_k = pos_k,
+                neg_k = neg_k,
+                direction=direction,
+                mass_threshold=0.95,
+                distribution_scale=distribution_scale
+            )
+
+        if verbose:
+            print("Outcomes and probabilities")
+            print(f"{'k':>10} | {'p':>14}")
+            print("-" * 27)
+            for o, p in zip(outcomes, probabilities):
+                print(f"{str(o):>10} | {p:14.8f}")
 
         P = build_probability_matrix(probabilities, max_bits=64)
         idx = knuth_yao_redraw(bitbuf, P)
@@ -34,166 +57,38 @@ def sample_snapped_point(fx, alpha, gamma, sensitivity):
 
         # Otherwise we hit tail update slice and repeat
         if np.isposinf(sampled_k):
-            print("Hit positive tail")
+            if verbose:
+                print("Hit positive tail")
             direction = "pos"
             start_k = k_max + 1
+            pos_k = pos_k_max + 1
 
         elif np.isneginf(sampled_k):
-            print("Hit negative tail")
+            if verbose:
+                print("Hit negative tail")
             direction = "neg"
             start_k = k_max + 1
+            neg_k = neg_k_max + 1
 
     snapped_point = (m + sampled_k + gamma) * alpha
 
-    print(f"fx: {fx}, m: {m}, r: {r:.4f}, sampled_k: {sampled_k}, snapped_point: {snapped_point:.4f}")
+    if verbose:
+        print(f"fx: {fx}, m: {m}, r: {r:.4f}, sampled_k: {sampled_k}, snapped_point: {snapped_point:.4f}")
 
     return snapped_point
 
-def p_k(alpha, sigma, r, k):
-    return stats.norm.cdf((k - r + 0.5) * alpha, scale=sigma) - stats.norm.cdf((k - r - 0.5) * alpha, scale=sigma)
-
-def tail_mass_pos(alpha, sigma, r, K):
-    return 1.0 - stats.norm.cdf((K + 0.5 - r) * alpha, scale=sigma)
-
-def tail_mass_neg(alpha, sigma, r, K):
-    return stats.norm.cdf((-(K + 0.5) - r) * alpha, scale=sigma)
-
-# def build_discrete_gaussian(alpha, sigma, r=0.0, mass_threshold=0.99):
-#     outcomes = []
-#     probabilities = []
-
-#     cum_prob = 0.0
-#     k = 0
-
-#     while cum_prob < mass_threshold:
-#         # Positive side
-#         p_pos = p_k(alpha, sigma, r, k)
-
-#         if p_pos > 0:
-#             outcomes.append(k)
-#             probabilities.append(p_pos)
-#             cum_prob += p_pos
-
-#         # Negative side (skip 0 because already added)
-#         if k != 0:
-#             p_neg = p_k(alpha, sigma, r, -k)
-
-#             if p_neg > 0:
-#                 outcomes.append(-k)
-#                 probabilities.append(p_neg)
-#                 cum_prob += p_neg
-
-#         k += 1
-    
-#     outcomes.append(-np.inf)
-#     probabilities.append(tail_mass_neg(alpha, sigma, r, k - 1))
-#     cum_prob += probabilities[-1]
-#     outcomes.append(np.inf)
-#     probabilities.append(tail_mass_pos(alpha, sigma, r, k - 1))
-
-#     probabilities = np.array(probabilities)
-#     probabilities /= probabilities.sum()
-
-#     cum = 0
-#     for o, p in zip(outcomes, probabilities):
-#         cum += p
-#         print(f"Outcome: {o:>6}, Probability: {p:.6f}, Cumulative: {cum:.6f}")
-
-#     return outcomes, probabilities
-def build_discrete_gaussian(alpha, sigma, r=0.0,
-                            mass_threshold=0.99,
-                            start_k=0,
-                            direction="both"):
-
-    outcomes = []
-    probabilities = []
-
-    cum_prob = 0.0
-    k = start_k
-
-    if direction == "both":
-        # symmetric expansion around 0
-        k = 0
-        while cum_prob < mass_threshold:
-            p_pos = p_k(alpha, sigma, r, k)
-            if p_pos > 0:
-                outcomes.append(k)
-                probabilities.append(p_pos)
-                cum_prob += p_pos
-
-            if k != 0:
-                p_neg = p_k(alpha, sigma, r, -k)
-                if p_neg > 0:
-                    outcomes.append(-k)
-                    probabilities.append(p_neg)
-                    cum_prob += p_neg
-
-            k += 1
-
-        K = k - 1
-        outcomes.append(-np.inf)
-        probabilities.append(tail_mass_neg(alpha, sigma, r, K))
-        outcomes.append(np.inf)
-        probabilities.append(tail_mass_pos(alpha, sigma, r, K))
-
-    elif direction == "pos":
-        # total unconditional tail mass
-        total_tail = tail_mass_pos(alpha, sigma, r, start_k - 1)
-
-        if total_tail <= 0:
-            raise RuntimeError("Positive tail mass is zero")
-
-        cum_prob = 0.0
-        k = start_k
-
-        while cum_prob < mass_threshold:
-            p = p_k(alpha, sigma, r, k) # P(A given Tail) = (P(A and Tail)) / P(tail) ?
-
-            if p > 0:
-                # CONDITION HERE
-                p_cond = p / total_tail
-                outcomes.append(k)
-                probabilities.append(p_cond)
-                cum_prob += p_cond
-
-            k += 1
-
-        K = k - 1
-
-        # remaining conditional mass
-        remaining = max(0.0, 1.0 - cum_prob)
-        outcomes.append(np.inf)
-        probabilities.append(remaining)
-
-    elif direction == "neg":
-        total_tail = tail_mass_neg(alpha, sigma, r, start_k - 1)
-
-        if total_tail <= 0:
-            raise RuntimeError("Negative tail mass is zero")
-
-        cum_prob = 0.0
-        k = start_k
-
-        while cum_prob < mass_threshold:
-            p = p_k(alpha, sigma, r, -k) # P(A given Tail) = (P(A and Tail)) / P(tail) ?
-
-            if p > 0:
-                p_cond = p / total_tail
-                outcomes.append(-k)
-                probabilities.append(p_cond)
-                cum_prob += p_cond
-
-            k += 1
-
-        K = k - 1
-
-        remaining = max(0.0, 1.0 - cum_prob)
-        outcomes.append(-np.inf)
-        probabilities.append(remaining)
-
-    probabilities = np.array(probabilities, dtype=float)
-    probabilities /= probabilities.sum()
-
-    return outcomes, probabilities, k
-
-sample_snapped_point(fx=10.0, alpha=1.0, gamma=0.3, sensitivity=1.0)
+#sample_snapped_point(fx=10.0, alpha=4, gamma=0.3, sensitivity=1.5, symmetric=True, verbose=True)
+start_time = time.perf_counter()
+n = 50000
+a = np.random.rand()
+b = np.random.rand()
+epsilon = 1
+delta = 1e-5
+sensitivity = 1
+sigma = (np.sqrt(2 * np.log(1.25 / delta)) * sensitivity) / epsilon
+for i in range(n):
+    gamma = (a * i + b) # % 1 can be left out since we both add and subtract it, so it cancels out
+    sample_snapped_point(fx=np.random.randint(-20, 20), alpha=2, gamma=gamma, sigma=sigma, symmetric=True)
+end_time = time.perf_counter()
+print(f"Bits used: {bitbuf.bits_used / n:.2f} bits/sample")
+print(f"Time taken: {end_time - start_time:.2f} seconds")

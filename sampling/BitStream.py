@@ -1,6 +1,7 @@
 import time
 
 import torch
+import numpy as np
 
 class GPUBitBuffer:
     def __init__(self, generator, words_per_batch=1 << 24):
@@ -14,7 +15,7 @@ class GPUBitBuffer:
 
         self.cpu_words = None
         self.word_idx = 0
-        self.bit_idx = 0
+        self.bits_left = 0
 
         self.bits_used = 0
 
@@ -31,16 +32,33 @@ class GPUBitBuffer:
             generator=self.gen
         )
 
-        self.cpu_words = gpu_words.cpu()
+        self.cpu_words = gpu_words.cpu().numpy()
 
         self.word_idx = 0
-        self.bit_idx = 0
+        self.bits_left = 0
         end = time.perf_counter()
 
         elapsed = end - start
         print(f"Refilled {self.words_per_batch:,} words ({self.words_per_batch*64:,} bits) in {elapsed:.4f} seconds")
 
     def next_bit(self):
+        if self.bits_left == 0:
+            if self.word_idx >= self.words_per_batch:
+                self._refill()
+
+            if self.cpu_words is None:
+                raise RuntimeError("cpu_words was not initialized")
+            
+            self.current_word = int(self.cpu_words[self.word_idx])
+            self.word_idx += 1
+            self.bits_left = 64
+        bit = self.current_word & 1
+        self.current_word >>= 1
+        self.bits_left -= 1
+        self.bits_used += 1
+        return bit
+    
+    def next_word(self):
         if self.word_idx >= self.words_per_batch:
             self._refill()
 
@@ -48,16 +66,9 @@ class GPUBitBuffer:
             raise RuntimeError("cpu_words was not initialized")
         
         word = int(self.cpu_words[self.word_idx])
-
-        bit = (word >> self.bit_idx) & 1
-
-        self.bit_idx += 1
-        self.bits_used += 1
-        if self.bit_idx == 64:
-            self.bit_idx = 0
-            self.word_idx += 1
-
-        return bit
+        self.word_idx += 1
+        self.bits_used += 64
+        return word
     
 class CPUBitBuffer:
     def __init__(self, generator, words_per_batch=1 << 24):
@@ -71,7 +82,7 @@ class CPUBitBuffer:
 
         self.cpu_words = None
         self.word_idx = 0
-        self.bit_idx = 0
+        self.bits_left = 0
 
         self.bits_used = 0
 
@@ -89,13 +100,30 @@ class CPUBitBuffer:
         )
 
         self.word_idx = 0
-        self.bit_idx = 0
+        self.bits_left = 0
         end = time.perf_counter()
 
         elapsed = end - start
         print(f"Refilled {self.words_per_batch:,} words ({self.words_per_batch*64:,} bits) in {elapsed:.4f} seconds")
 
     def next_bit(self):
+        if self.bits_left == 0:
+            if self.word_idx >= self.words_per_batch:
+                self._refill()
+
+            if self.cpu_words is None:
+                raise RuntimeError("cpu_words was not initialized")
+            
+            self.current_word = int(self.cpu_words[self.word_idx])
+            self.word_idx += 1
+            self.bits_left = 64
+        bit = self.current_word & 1
+        self.current_word >>= 1
+        self.bits_left -= 1
+        self.bits_used += 1
+        return bit
+
+    def next_word(self):
         if self.word_idx >= self.words_per_batch:
             self._refill()
 
@@ -103,13 +131,6 @@ class CPUBitBuffer:
             raise RuntimeError("cpu_words was not initialized")
         
         word = int(self.cpu_words[self.word_idx])
-
-        bit = (word >> self.bit_idx) & 1
-
-        self.bit_idx += 1
-        self.bits_used += 1
-        if self.bit_idx == 64:
-            self.bit_idx = 0
-            self.word_idx += 1
-
-        return bit
+        self.word_idx += 1
+        self.bits_used += 64
+        return word
