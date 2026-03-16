@@ -2,6 +2,10 @@ from cdfHelpers_cy cimport p_k, tail_mass_pos, tail_mass_neg
 import numpy as np
 cimport numpy as cnp
 
+cache_sym = {}
+
+cdef int R_GRID = 1024
+
 def build_discrete_gaussian_symmetrical(
     double r=0.0,
     double mass_threshold=0.99,
@@ -19,6 +23,43 @@ def build_discrete_gaussian_symmetrical(
             distribution_scale, r, start_k, direction, mass_threshold
         )
         return outcomes, np.array(probs, dtype=float), last_k
+
+def cached_build_discrete_gaussian_symmetrical(
+        double r=0.0,
+        double mass_threshold=0.99,
+        int start_k=0,
+        str direction="both",
+        double distribution_scale=0.0):
+
+    # Only cache the initial symmetric expansion
+    if direction != "both" or start_k != 0:
+        return build_discrete_gaussian_symmetrical(
+            r=r,
+            mass_threshold=mass_threshold,
+            start_k=start_k,
+            direction=direction,
+            distribution_scale=distribution_scale
+        )
+
+    cdef int r_idx = <int>(r * R_GRID + 0.5)
+    cdef double r_q = r_idx / R_GRID
+
+    key = (r_idx, distribution_scale, mass_threshold)
+
+    if key in cache_sym:
+        return cache_sym[key]
+
+    outcomes, probs, last_k = _expand_two_sided_symmetric(
+        distribution_scale,
+        r_q,
+        mass_threshold
+    )
+
+    probs_np = np.array(probs, dtype=float)
+
+    cache_sym[key] = (outcomes, probs_np, last_k)
+
+    return outcomes, probs_np, last_k
 
 
 def build_discrete_gaussian_asymmetrical(
