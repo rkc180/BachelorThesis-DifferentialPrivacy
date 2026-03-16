@@ -3,8 +3,8 @@ import time
 import numpy as np
 import torchcsprng as csprng
 from BitStream import GPUBitBuffer
-from knuthYao import build_probability_matrix, knuth_yao_redraw
-from buildDiscreteGaussian import build_discrete_gaussian_asymmetrical, build_discrete_gaussian_symmetrical
+from knuthYao_cy import build_probability_matrix, knuth_yao_redraw
+from buildDiscreteGaussian_cy import build_discrete_gaussian_asymmetrical, build_discrete_gaussian_symmetrical
 
 gen = csprng.create_random_device_generator("/dev/random")
 bitbuf = GPUBitBuffer(gen, words_per_batch=1 << 16)
