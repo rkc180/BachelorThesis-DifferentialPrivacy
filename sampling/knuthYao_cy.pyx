@@ -27,8 +27,6 @@ cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
                 if d < 0:
                     return row
 
-        print("Redrawing due to insufficient bits")
-
 cpdef object build_probability_matrix(object probabilities, int max_bits=32):
     cdef:
         Py_ssize_t n = len(probabilities)
@@ -73,11 +71,39 @@ cpdef object cached_build_probability_matrix(
         double r=0.0,
         double mass_threshold=0.99,
         int start_k=0,
-        str direction="both",
+        object direction="both",
         double distribution_scale=0.0):
-    if direction != "both" or start_k != 0:
+    cdef int direction_int
+    if direction == "both" or direction == 0:
+        direction_int = 0
+    elif direction == "pos" or direction == 1:
+        direction_int = 1
+    elif direction == "neg" or direction == 2:
+        direction_int = 2
+    else:
+        raise ValueError(f"Unsupported direction: {direction!r}")
+
+    return _cached_build_probability_matrix(
+        probabilities=probabilities,
+        max_bits=max_bits,
+        r=r,
+        mass_threshold=mass_threshold,
+        start_k=start_k,
+        direction=direction_int,
+        distribution_scale=distribution_scale
+    )
+
+cdef object _cached_build_probability_matrix(
+        object probabilities,
+        int max_bits=32, 
+        double r=0.0,
+        double mass_threshold=0.99,
+        int start_k=0,
+        int direction=0,
+        double distribution_scale=0.0):
+    if direction != 0 or start_k != 0:
         return build_probability_matrix(probabilities, max_bits)
-        
+
     cdef int r_idx = <int>(r * R_GRID + 0.5)
 
     key = (r_idx, distribution_scale, max_bits, mass_threshold)

@@ -7,7 +7,7 @@ from BitStream_cy import BitBuffer
 
 
 gen = csprng.create_random_device_generator("/dev/random")
-bitbuf = BitBuffer(gen, words_per_batch=1 << 16, use_gpu=True)
+bitbuf = BitBuffer(gen, words_per_batch=1 << 16, use_gpu=True, track_timings=True)
 
 #sample_snapped_point(fx=10.0, alpha=4, gamma=0.3, sensitivity=1.5, symmetric=True, verbose=True)
 n = 1000000
@@ -24,6 +24,7 @@ sigma = (np.sqrt(2 * np.log(1.25 / delta)) * sensitivity) / epsilon
 buildTimeFinal = 0
 buildMatrixTimeFinal = 0
 drawTimeFinal = 0
+bitbuf.reset_stats()
 
 for i in range(n):
     gamma = (a * i + b) # % 1 can be left out since we both add and subtract it, so it cancels out
@@ -71,3 +72,5 @@ print(f"Build time: {printFormattedSeconds(buildTimeFinal)}")
 print(f"Build matrix time: {printFormattedSeconds(buildMatrixTimeFinal)}")
 
 print(f"Draw time: {printFormattedSeconds(drawTimeFinal)}")
+print(f"Bit buffer refill time: {printFormattedSeconds(bitbuf.refill_time_seconds)}")
+print(f"Bit buffer refills: {bitbuf.refill_count}")

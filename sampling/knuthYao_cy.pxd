@@ -3,6 +3,16 @@ from BitStream_cy cimport BitBuffer
 
 cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix)
 
+cdef object _cached_build_probability_matrix(
+    object probabilities,
+    int max_bits=*,
+    double r=*,
+    double mass_threshold=*,
+    int start_k=*,
+    int direction=*,
+    double distribution_scale=*
+)
+
 cpdef object build_probability_matrix(object probabilities, int max_bits=*)
 
 cpdef object cached_build_probability_matrix(
@@ -11,6 +21,6 @@ cpdef object cached_build_probability_matrix(
     double r=*,
     double mass_threshold=*,
     int start_k=*,
-    str direction=*,
+    object direction=*,
     double distribution_scale=*
 )

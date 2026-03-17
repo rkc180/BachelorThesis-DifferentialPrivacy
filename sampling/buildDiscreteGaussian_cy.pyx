@@ -6,34 +6,77 @@ cache_sym = {}
 
 cdef int R_GRID = 2048
 
+cdef inline int _direction_to_int(object direction):
+    if direction == "both" or direction == DIR_BOTH:
+        return DIR_BOTH
+    if direction == "pos" or direction == DIR_POS:
+        return DIR_POS
+    if direction == "neg" or direction == DIR_NEG:
+        return DIR_NEG
+    raise ValueError(f"Unsupported direction: {direction!r}")
+
 cpdef tuple build_discrete_gaussian_symmetrical(
     double r=0.0,
     double mass_threshold=0.99,
     int start_k=0,
-    str direction="both",
+    object direction="both",
     double distribution_scale=0.0
 ):
-    if direction == "both":
+    return _build_discrete_gaussian_symmetrical(
+        r=r,
+        mass_threshold=mass_threshold,
+        start_k=start_k,
+        direction=_direction_to_int(direction),
+        distribution_scale=distribution_scale
+    )
+
+cdef tuple _build_discrete_gaussian_symmetrical(
+    double r=0.0,
+    double mass_threshold=0.99,
+    int start_k=0,
+    int direction=DIR_BOTH,
+    double distribution_scale=0.0
+):
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] outcomes_np
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] probs_np
+
+    if direction == DIR_BOTH:
         outcomes, probs, last_k = _expand_two_sided_symmetric(
             distribution_scale, r, mass_threshold
         )
-        return outcomes, np.array(probs, dtype=float), last_k
     else:
         outcomes, probs, last_k = _expand_one_sided(
             distribution_scale, r, start_k, direction, mass_threshold
         )
-        return outcomes, np.array(probs, dtype=float), last_k
+
+    outcomes_np = np.asarray(outcomes, dtype=np.float64)
+    probs_np = np.asarray(probs, dtype=np.float64)
+
+    return outcomes_np, probs_np, last_k
 
 cpdef tuple cached_build_discrete_gaussian_symmetrical(
         double r=0.0,
         double mass_threshold=0.99,
         int start_k=0,
-        str direction="both",
+        object direction="both",
         double distribution_scale=0.0):
+    return _cached_build_discrete_gaussian_symmetrical(
+        r=r,
+        mass_threshold=mass_threshold,
+        start_k=start_k,
+        direction=_direction_to_int(direction),
+        distribution_scale=distribution_scale
+    )
 
+cdef tuple _cached_build_discrete_gaussian_symmetrical(
+        double r=0.0,
+        double mass_threshold=0.99,
+        int start_k=0,
+        int direction=DIR_BOTH,
+        double distribution_scale=0.0):
     # Only cache the initial symmetric expansion
-    if direction != "both" or start_k != 0:
-        return build_discrete_gaussian_symmetrical(
+    if direction != DIR_BOTH or start_k != 0:
+        return _build_discrete_gaussian_symmetrical(
             r=r,
             mass_threshold=mass_threshold,
             start_k=start_k,
@@ -55,11 +98,12 @@ cpdef tuple cached_build_discrete_gaussian_symmetrical(
         mass_threshold
     )
 
-    probs_np = np.array(probs, dtype=float)
+    outcomes_np = np.asarray(outcomes, dtype=np.float64)
+    probs_np = np.asarray(probs, dtype=np.float64)
 
-    cache_sym[key] = (outcomes, probs_np, last_k)
+    cache_sym[key] = (outcomes_np, probs_np, last_k)
 
-    return outcomes, probs_np, last_k
+    return outcomes_np, probs_np, last_k
 
 
 cpdef tuple build_discrete_gaussian_asymmetrical(
@@ -67,26 +111,49 @@ cpdef tuple build_discrete_gaussian_asymmetrical(
     double mass_threshold=0.99,
     int pos_k=0,
     int neg_k=0,
-    str direction="both",
+    object direction="both",
+    double distribution_scale=0.0
+):
+    return _build_discrete_gaussian_asymmetrical(
+        r=r,
+        mass_threshold=mass_threshold,
+        pos_k=pos_k,
+        neg_k=neg_k,
+        direction=_direction_to_int(direction),
+        distribution_scale=distribution_scale
+    )
+
+cdef tuple _build_discrete_gaussian_asymmetrical(
+    double r=0.0,
+    double mass_threshold=0.99,
+    int pos_k=0,
+    int neg_k=0,
+    int direction=DIR_BOTH,
     double distribution_scale=0.0
 ):
     cdef int start_k
-    if direction == "both":
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] outcomes_np
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] probs_np
+    if direction == DIR_BOTH:
         outcomes, probs, neg_last, pos_last = _expand_two_sided_asymmetric(
             distribution_scale, r, mass_threshold, pos_k, neg_k
         )
-        return outcomes, np.array(probs, dtype=float), neg_last, pos_last
+        outcomes_np = np.asarray(outcomes, dtype=np.float64)
+        probs_np = np.asarray(probs, dtype=np.float64)
+        return outcomes_np, probs_np, neg_last, pos_last
     else:
-        start_k = pos_k if direction == "pos" else neg_k
+        start_k = pos_k if direction == DIR_POS else neg_k
 
         outcomes, probs, last_k = _expand_one_sided(
             distribution_scale, r, start_k, direction, mass_threshold
         )
+        outcomes_np = np.asarray(outcomes, dtype=np.float64)
+        probs_np = np.asarray(probs, dtype=np.float64)
 
-        if direction == "pos":
-            return outcomes, np.array(probs, dtype=float), neg_k - 1, last_k
+        if direction == DIR_POS:
+            return outcomes_np, probs_np, neg_k - 1, last_k
         else:
-            return outcomes, np.array(probs, dtype=float), last_k, pos_k - 1
+            return outcomes_np, probs_np, last_k, pos_k - 1
 
 
 cdef void _append_tail(list outcomes,
@@ -109,7 +176,7 @@ cdef void _append_tail(list outcomes,
 cdef tuple _expand_one_sided(double scale,
                              double r,
                              int start_k,
-                             str direction,
+                             int direction,
                              double mass_threshold):
 
     cdef double tail_mass
@@ -120,7 +187,7 @@ cdef tuple _expand_one_sided(double scale,
     cdef int k = start_k
     cdef double p, p_cond, remaining
 
-    if direction == "pos":
+    if direction == DIR_POS:
         tail_mass = tail_mass_pos(scale, r, start_k - 1)
         sign = 1
     else:
@@ -128,9 +195,7 @@ cdef tuple _expand_one_sided(double scale,
         sign = -1
 
     if tail_mass < 0:
-        raise RuntimeError(
-            f"{direction.capitalize()} tail mass is negative: {tail_mass:.6f}"
-        )
+        raise RuntimeError(f"Tail mass is negative: {tail_mass:.6f}")
 
     while cum_prob < mass_threshold:
 
@@ -148,7 +213,7 @@ cdef tuple _expand_one_sided(double scale,
     if remaining < 0:
         remaining = 0.0
 
-    if direction == "pos":
+    if direction == DIR_POS:
         outcomes.append(np.inf)
     else:
         outcomes.append(-np.inf)
