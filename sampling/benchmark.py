@@ -4,10 +4,12 @@ from snapToGrid_cy import sample_snapped_point
 import numpy as np
 import torchcsprng as csprng
 from BitStream_cy import BitBuffer
+import torch
 
 
+use_gpu = torch.cuda.is_available()
 gen = csprng.create_random_device_generator("/dev/random")
-bitbuf = BitBuffer(gen, words_per_batch=1 << 16, use_gpu=True, track_timings=True)
+bitbuf = BitBuffer(gen, words_per_batch=1 << 16, use_gpu=use_gpu, track_timings=True)
 
 #sample_snapped_point(fx=10.0, alpha=4, gamma=0.3, sensitivity=1.5, symmetric=True, verbose=True)
 n = 1000000
