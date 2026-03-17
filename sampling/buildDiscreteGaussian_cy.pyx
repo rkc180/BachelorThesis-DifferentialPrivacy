@@ -4,14 +4,14 @@ cimport numpy as cnp
 
 cache_sym = {}
 
-cdef int R_GRID = 1024
+cdef int R_GRID = 2048
 
-def build_discrete_gaussian_symmetrical(
+cpdef tuple build_discrete_gaussian_symmetrical(
     double r=0.0,
     double mass_threshold=0.99,
     int start_k=0,
     str direction="both",
-    double distribution_scale=0.0,
+    double distribution_scale=0.0
 ):
     if direction == "both":
         outcomes, probs, last_k = _expand_two_sided_symmetric(
@@ -24,7 +24,7 @@ def build_discrete_gaussian_symmetrical(
         )
         return outcomes, np.array(probs, dtype=float), last_k
 
-def cached_build_discrete_gaussian_symmetrical(
+cpdef tuple cached_build_discrete_gaussian_symmetrical(
         double r=0.0,
         double mass_threshold=0.99,
         int start_k=0,
@@ -62,13 +62,13 @@ def cached_build_discrete_gaussian_symmetrical(
     return outcomes, probs_np, last_k
 
 
-def build_discrete_gaussian_asymmetrical(
+cpdef tuple build_discrete_gaussian_asymmetrical(
     double r=0.0,
     double mass_threshold=0.99,
     int pos_k=0,
     int neg_k=0,
     str direction="both",
-    double distribution_scale=0.0,
+    double distribution_scale=0.0
 ):
     cdef int start_k
     if direction == "both":

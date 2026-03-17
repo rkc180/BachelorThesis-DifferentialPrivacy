@@ -1,6 +1,7 @@
 from libc.stdint cimport uint64_t
 cimport numpy as cnp
 import torch
+import time
 
 cdef class BitBuffer:
     def __init__(self, generator, bint use_gpu=False, Py_ssize_t words_per_batch=1 << 16):
@@ -12,6 +13,9 @@ cdef class BitBuffer:
 
     cdef void _refill(self):
         cdef object arr
+        cdef double t0, t1
+
+        t0 = time.perf_counter()
 
         if self.use_gpu:
             arr = torch.randint(
@@ -36,6 +40,9 @@ cdef class BitBuffer:
         self.cpu_words = arr.numpy()
         self.word_idx = 0
         self.bits_left = 0
+
+        t1 = time.perf_counter()
+        print(f"_refill refilled {self.words_per_batch * 64:,} bits in {(t1 - t0) * 1000:.2f} ms")
 
     cdef inline int next_bit(self):
         if self.bits_left == 0:

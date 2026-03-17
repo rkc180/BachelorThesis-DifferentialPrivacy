@@ -5,7 +5,7 @@ cdef class BitBuffer:
     cdef:
         object gen
         bint use_gpu
-        Py_ssize_t words_per_batch
+        public Py_ssize_t words_per_batch
         cnp.int64_t[:] cpu_words
         Py_ssize_t word_idx
         uint64_t current_word

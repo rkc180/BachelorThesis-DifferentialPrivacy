@@ -5,9 +5,9 @@ from BitStream_cy cimport BitBuffer
 
 cache = {}
 
-cdef int R_GRID = 1024
+cdef int R_GRID = 2048
 
-def knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
+cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
     cdef:
         Py_ssize_t rows = probability_matrix.shape[0]
         Py_ssize_t cols = probability_matrix.shape[1]
@@ -29,7 +29,7 @@ def knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
 
         print("Redrawing due to insufficient bits")
 
-def build_probability_matrix(probabilities, int max_bits=32):
+cpdef object build_probability_matrix(object probabilities, int max_bits=32):
     cdef:
         Py_ssize_t n = len(probabilities)
         Py_ssize_t i, j
@@ -67,8 +67,8 @@ def build_probability_matrix(probabilities, int max_bits=32):
 
     return matrix
 
-def cached_build_probability_matrix(
-        probabilities, 
+cpdef object cached_build_probability_matrix(
+        object probabilities,
         int max_bits=32, 
         double r=0.0,
         double mass_threshold=0.99,
