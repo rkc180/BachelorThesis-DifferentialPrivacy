@@ -12,7 +12,7 @@ gen = csprng.create_random_device_generator("/dev/random")
 bitbuf = BitBuffer(gen, words_per_batch=1 << 16, use_gpu=use_gpu, track_timings=True)
 
 #sample_snapped_point(fx=10.0, alpha=4, gamma=0.3, sensitivity=1.5, symmetric=True, verbose=True)
-n = 1000000
+n = 50000
 fx_values = np.random.randint(-20, 20, size=n) # Dataset
 
 start_time = time.perf_counter()
@@ -35,6 +35,13 @@ for i in range(n):
     buildMatrixTimeFinal += buildMatrixTime
     drawTimeFinal += drawTime
 end_time_snapped = time.perf_counter()
+used_bits_per_sample_timed = bitbuf.bits_used / n
+bitbuf.reset_stats()
+start_time_snapped_no_timings = time.perf_counter()
+for i in range(n):
+    gamma = (a * i + b) # Recalc for likewise benchmark
+    sample_snapped_point(fx=fx_values[i], alpha=2, gamma=gamma, sigma=sigma, bitbuf=bitbuf, symmetric=True, timings=False)
+end_time_snapped_no_timings = time.perf_counter()
 # for i in range(n):
 #     noise = torch.randint(
 #                 low=-2**63,
@@ -64,15 +71,21 @@ def printFormattedSeconds(seconds):
 # print(f"Bits used: {bitbuf.bits_used / n:.2f} bits/sample")
 
 totalTimeSnapped = end_time_snapped - start_time
+totalTimeSnappedNoTimings = end_time_snapped_no_timings - start_time_snapped_no_timings
+print("Snapped sampling (with timings):")
 print(f"Total time taken: {printFormattedSeconds(totalTimeSnapped)}")
 print("===================================")
 totalOverheadTime = buildTimeFinal + buildMatrixTimeFinal + drawTimeFinal
 print(f"Total overhead time (build + build matrix + draw): {printFormattedSeconds(totalOverheadTime)}")
-
 print(f"Build time: {printFormattedSeconds(buildTimeFinal)}")
-
 print(f"Build matrix time: {printFormattedSeconds(buildMatrixTimeFinal)}")
-
 print(f"Draw time: {printFormattedSeconds(drawTimeFinal)}")
+print(f"Bits used: {used_bits_per_sample_timed:.2f} bits/sample")
+print(f"Bit buffer refill time: {printFormattedSeconds(bitbuf.refill_time_seconds)}")
+print(f"Bit buffer refills: {bitbuf.refill_count}")
+print("==================================")
+print("Snapped sampling (no timings):")
+print(f"Total time taken: {printFormattedSeconds(totalTimeSnappedNoTimings)}")
+print(f"Bits used: {bitbuf.bits_used / n:.2f} bits/sample")
 print(f"Bit buffer refill time: {printFormattedSeconds(bitbuf.refill_time_seconds)}")
 print(f"Bit buffer refills: {bitbuf.refill_count}")

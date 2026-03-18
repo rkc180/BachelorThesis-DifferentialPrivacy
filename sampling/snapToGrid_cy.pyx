@@ -13,10 +13,10 @@ from buildDiscreteGaussian_cy cimport (
     _build_discrete_gaussian_asymmetrical,
     _build_discrete_gaussian_symmetrical
 )
-from knuthYao_cy cimport _cached_build_probability_matrix
+from knuthYao_cy cimport _build_probability_matrix_from_view
 
 cache_sym_tables = {}
-cdef int R_GRID = 2048
+cdef int R_GRID = 1024
 
 
 cdef class SymmetricSamplingTable:
@@ -55,14 +55,10 @@ cdef inline SymmetricSamplingTable _get_symmetric_sampling_table(
         mass_threshold=mass_threshold
     )
 
-    matrix_obj = _cached_build_probability_matrix(
+    matrix_obj = _build_probability_matrix_from_view(
         probabilities_obj,
         max_bits=64,
-        distribution_scale=distribution_scale,
-        r=r,
-        mass_threshold=mass_threshold,
-        start_k=0,
-        direction=DIR_BOTH
+        validate=False
     )
 
     table = SymmetricSamplingTable()
@@ -154,16 +150,11 @@ cpdef sample_snapped_point(
             else:
                 startTimeNs = monotonic_ns()
 
-                P = _cached_build_probability_matrix(
+                P = _build_probability_matrix_from_view(
                     probabilities,
                     max_bits=64,
-                    distribution_scale=distribution_scale,
-                    r=r,
-                    mass_threshold=mass_threshold,
-                    start_k=start_k,
-                    direction=direction
+                    validate=False
                 )
-
                 buildMatrixTimeNs += monotonic_ns() - startTimeNs
 
             startTimeNs = monotonic_ns()
@@ -219,14 +210,10 @@ cpdef sample_snapped_point(
                 )
 
             if not (symmetric and direction == DIR_BOTH and start_k == 0):
-                P = _cached_build_probability_matrix(
+                P = _build_probability_matrix_from_view(
                     probabilities,
                     max_bits=64,
-                    distribution_scale=distribution_scale,
-                    r=r,
-                    mass_threshold=mass_threshold,
-                    start_k=start_k,
-                    direction=direction
+                    validate=False
                 )
 
             idx = knuth_yao_redraw(bitbuf, P)
