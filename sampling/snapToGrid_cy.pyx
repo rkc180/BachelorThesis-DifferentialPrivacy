@@ -11,7 +11,7 @@ from buildDiscreteGaussian_cy cimport (
     DIR_NEG,
     DIR_POS,
     _build_discrete_gaussian_asymmetrical,
-    _cached_build_discrete_gaussian_symmetrical
+    _build_discrete_gaussian_symmetrical
 )
 from knuthYao_cy cimport _cached_build_probability_matrix
 
@@ -47,7 +47,7 @@ cdef inline SymmetricSamplingTable _get_symmetric_sampling_table(
     if cached is not None:
         return <SymmetricSamplingTable>cached
 
-    outcomes_obj, probabilities_obj, k_max = _cached_build_discrete_gaussian_symmetrical(
+    outcomes_obj, probabilities_obj, k_max = _build_discrete_gaussian_symmetrical(
         r=r,
         start_k=0,
         direction=DIR_BOTH,
@@ -130,7 +130,7 @@ cpdef sample_snapped_point(
                 P = sym_table.probability_matrix
                 k_max = sym_table.k_max
             elif symmetric:
-                outcomes, probabilities, k_max = _cached_build_discrete_gaussian_symmetrical(
+                outcomes, probabilities, k_max = _build_discrete_gaussian_symmetrical(
                     r=r,
                     start_k=start_k,
                     direction=direction,
@@ -201,7 +201,7 @@ cpdef sample_snapped_point(
                 P = sym_table.probability_matrix
                 k_max = sym_table.k_max
             elif symmetric:
-                outcomes, probabilities, k_max = _cached_build_discrete_gaussian_symmetrical(
+                outcomes, probabilities, k_max = _build_discrete_gaussian_symmetrical(
                     r=r,
                     start_k=start_k,
                     direction=direction,

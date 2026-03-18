@@ -2,10 +2,6 @@ from cdfHelpers_cy cimport p_k, tail_mass_pos, tail_mass_neg
 import numpy as np
 cimport numpy as cnp
 
-cache_sym = {}
-
-cdef int R_GRID = 2048
-
 cdef inline int _direction_to_int(object direction):
     if direction == "both" or direction == DIR_BOTH:
         return DIR_BOTH
@@ -53,58 +49,6 @@ cdef tuple _build_discrete_gaussian_symmetrical(
     probs_np = np.asarray(probs, dtype=np.float64)
 
     return outcomes_np, probs_np, last_k
-
-cpdef tuple cached_build_discrete_gaussian_symmetrical(
-        double r=0.0,
-        double mass_threshold=0.99,
-        int start_k=0,
-        object direction="both",
-        double distribution_scale=0.0):
-    return _cached_build_discrete_gaussian_symmetrical(
-        r=r,
-        mass_threshold=mass_threshold,
-        start_k=start_k,
-        direction=_direction_to_int(direction),
-        distribution_scale=distribution_scale
-    )
-
-cdef tuple _cached_build_discrete_gaussian_symmetrical(
-        double r=0.0,
-        double mass_threshold=0.99,
-        int start_k=0,
-        int direction=DIR_BOTH,
-        double distribution_scale=0.0):
-    # Only cache the initial symmetric expansion
-    if direction != DIR_BOTH or start_k != 0:
-        return _build_discrete_gaussian_symmetrical(
-            r=r,
-            mass_threshold=mass_threshold,
-            start_k=start_k,
-            direction=direction,
-            distribution_scale=distribution_scale
-        )
-
-    cdef int r_idx = <int>(r * R_GRID + 0.5)
-    cdef double r_q = r_idx / R_GRID
-
-    key = (r_idx, distribution_scale, mass_threshold)
-
-    if key in cache_sym:
-        return cache_sym[key]
-
-    outcomes, probs, last_k = _expand_two_sided_symmetric(
-        distribution_scale,
-        r_q,
-        mass_threshold
-    )
-
-    outcomes_np = np.asarray(outcomes, dtype=np.float64)
-    probs_np = np.asarray(probs, dtype=np.float64)
-
-    cache_sym[key] = (outcomes_np, probs_np, last_k)
-
-    return outcomes_np, probs_np, last_k
-
 
 cpdef tuple build_discrete_gaussian_asymmetrical(
     double r=0.0,
