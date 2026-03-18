@@ -1,15 +1,7 @@
 from cdfHelpers_cy cimport p_k, tail_mass_pos, tail_mass_neg
 import numpy as np
 cimport numpy as cnp
-
-cdef inline int _direction_to_int(object direction):
-    if direction == "both" or direction == DIR_BOTH:
-        return DIR_BOTH
-    if direction == "pos" or direction == DIR_POS:
-        return DIR_POS
-    if direction == "neg" or direction == DIR_NEG:
-        return DIR_NEG
-    raise ValueError(f"Unsupported direction: {direction!r}")
+from dirToInt_cy cimport _direction_to_int
 
 cpdef tuple build_discrete_gaussian_symmetrical(
     double r=0.0,
