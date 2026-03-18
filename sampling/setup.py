@@ -8,7 +8,10 @@ extensions = [
         ["*.pyx"],
         include_dirs=[np.get_include()],
         language="c++",
-        extra_compile_args=["-O3", "-march=native", "-ffast-math"],
+        # The snapped sampler uses +/-inf as explicit tail sentinels,
+        # so fast-math is unsafe here because it may optimize away
+        # finite/infinite distinctions.
+        extra_compile_args=["-O3", "-march=native"],
     )
 ]
 

@@ -1,6 +1,6 @@
 import numpy as np
 cimport numpy as cnp
-from libc.math cimport floor, isfinite
+from libc.math cimport floor, INFINITY
 from libc.stdint cimport uint64_t, int8_t
 from posix.time cimport timespec, clock_gettime, CLOCK_MONOTONIC
 from BitStream_cy cimport BitBuffer
@@ -29,6 +29,10 @@ cdef inline uint64_t monotonic_ns():
     cdef timespec ts
     clock_gettime(CLOCK_MONOTONIC, &ts)
     return <uint64_t>ts.tv_sec * 1000000000 + <uint64_t>ts.tv_nsec
+
+
+cdef inline bint _is_tail_sentinel(double value):
+    return value == INFINITY or value == -INFINITY
 
 
 cdef inline SymmetricSamplingTable _get_symmetric_sampling_table(
@@ -164,7 +168,7 @@ cpdef sample_snapped_point(
 
             sampled_k = outcomes[idx]
 
-            if isfinite(sampled_k):
+            if not _is_tail_sentinel(sampled_k):
                 break
 
             if sampled_k > 0:  # +inf
@@ -219,7 +223,7 @@ cpdef sample_snapped_point(
             idx = knuth_yao_redraw(bitbuf, P)
             sampled_k = outcomes[idx]
 
-            if isfinite(sampled_k):
+            if not _is_tail_sentinel(sampled_k):
                 break
 
             if sampled_k > 0:  # +inf
