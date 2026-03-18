@@ -1,6 +1,8 @@
 from libc.stdint cimport uint64_t, int8_t
 from libc.math cimport fabs
 cimport cython
+import numpy as np
+cimport numpy as cnp
 from BitStream_cy cimport BitBuffer
 
 cache = {}
@@ -27,13 +29,17 @@ cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
                 if d < 0:
                     return row
 
-cpdef object build_probability_matrix(object probabilities, int max_bits=32):
+
+cdef int8_t[:, :] _build_probability_matrix_from_view(
+    double[:] probs,
+    int max_bits,
+    bint validate
+):
     cdef:
-        Py_ssize_t n = len(probabilities)
+        Py_ssize_t n = probs.shape[0]
         Py_ssize_t i, j
         double total = 0.0
         double p = 0.0
-        uint64_t scaled
         int8_t[:, :] matrix = cython.view.array(
             shape=(n, max_bits),
             itemsize=cython.sizeof(int8_t),
@@ -41,19 +47,13 @@ cpdef object build_probability_matrix(object probabilities, int max_bits=32):
             mode="c"
         )
 
-    for i in range(n):
-        total += probabilities[i]
+    if validate:
+        for i in range(n):
+            total += probs[i]
 
-    if fabs(total - 1.0) > 1e-12:
-        raise ValueError(f"Probabilities must sum to 1. Summed to {total}")
+        if fabs(total - 1.0) > 1e-12:
+            raise ValueError(f"Probabilities must sum to 1. Summed to {total}")
 
-    # for i in range(n):
-    #     p = probabilities[i]
-
-    #     for j in range(max_bits):
-    #         scaled = <uint64_t>(p * (1 << (j + 1)))
-    #         matrix[i, j] = <int8_t>(scaled & 1)
-    cdef double[:] probs = probabilities
     for i in range(n):
         p = probs[i]
 
@@ -62,8 +62,16 @@ cpdef object build_probability_matrix(object probabilities, int max_bits=32):
             matrix[i, j] = <int8_t>p
             p -= <int>p
 
-
     return matrix
+
+
+cpdef object build_probability_matrix(object probabilities, int max_bits=32):
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] probs_arr = np.asarray(
+        probabilities,
+        dtype=np.float64
+    )
+
+    return _build_probability_matrix_from_view(probs_arr, max_bits, True)
 
 cpdef object cached_build_probability_matrix(
         object probabilities,
@@ -101,8 +109,10 @@ cdef object _cached_build_probability_matrix(
         int start_k=0,
         int direction=0,
         double distribution_scale=0.0):
+    cdef double[:] probs = probabilities
+
     if direction != 0 or start_k != 0:
-        return build_probability_matrix(probabilities, max_bits)
+        return _build_probability_matrix_from_view(probs, max_bits, False)
 
     cdef int r_idx = <int>(r * R_GRID + 0.5)
 
@@ -111,6 +121,6 @@ cdef object _cached_build_probability_matrix(
     if key in cache:
         return cache[key]
     
-    matrix = build_probability_matrix(probabilities, max_bits)
+    matrix = _build_probability_matrix_from_view(probs, max_bits, False)
     cache[key] = matrix
     return matrix

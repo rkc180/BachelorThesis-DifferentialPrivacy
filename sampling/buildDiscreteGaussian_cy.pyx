@@ -1,7 +1,22 @@
 from cdfHelpers_cy cimport p_k, tail_mass_pos, tail_mass_neg
 import numpy as np
 cimport numpy as cnp
+from libcpp.vector cimport vector
+from libc.math cimport INFINITY
 from dirToInt_cy cimport _direction_to_int
+
+
+cdef inline cnp.ndarray[cnp.float64_t, ndim=1] _vector_to_ndarray(
+    const vector[double]& values
+):
+    cdef Py_ssize_t n = values.size()
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] arr = np.empty(n, dtype=np.float64)
+    cdef Py_ssize_t i
+
+    for i in range(n):
+        arr[i] = values[i]
+
+    return arr
 
 cpdef tuple build_discrete_gaussian_symmetrical(
     double r=0.0,
@@ -27,6 +42,8 @@ cdef tuple _build_discrete_gaussian_symmetrical(
 ):
     cdef cnp.ndarray[cnp.float64_t, ndim=1] outcomes_np
     cdef cnp.ndarray[cnp.float64_t, ndim=1] probs_np
+    cdef vector[double] outcomes
+    cdef vector[double] probs
 
     if direction == DIR_BOTH:
         outcomes, probs, last_k = _expand_two_sided_symmetric(
@@ -37,8 +54,8 @@ cdef tuple _build_discrete_gaussian_symmetrical(
             distribution_scale, r, start_k, direction, mass_threshold
         )
 
-    outcomes_np = np.asarray(outcomes, dtype=np.float64)
-    probs_np = np.asarray(probs, dtype=np.float64)
+    outcomes_np = _vector_to_ndarray(outcomes)
+    probs_np = _vector_to_ndarray(probs)
 
     return outcomes_np, probs_np, last_k
 
@@ -70,12 +87,14 @@ cdef tuple _build_discrete_gaussian_asymmetrical(
     cdef int start_k
     cdef cnp.ndarray[cnp.float64_t, ndim=1] outcomes_np
     cdef cnp.ndarray[cnp.float64_t, ndim=1] probs_np
+    cdef vector[double] outcomes
+    cdef vector[double] probs
     if direction == DIR_BOTH:
         outcomes, probs, neg_last, pos_last = _expand_two_sided_asymmetric(
             distribution_scale, r, mass_threshold, pos_k, neg_k
         )
-        outcomes_np = np.asarray(outcomes, dtype=np.float64)
-        probs_np = np.asarray(probs, dtype=np.float64)
+        outcomes_np = _vector_to_ndarray(outcomes)
+        probs_np = _vector_to_ndarray(probs)
         return outcomes_np, probs_np, neg_last, pos_last
     else:
         start_k = pos_k if direction == DIR_POS else neg_k
@@ -83,8 +102,8 @@ cdef tuple _build_discrete_gaussian_asymmetrical(
         outcomes, probs, last_k = _expand_one_sided(
             distribution_scale, r, start_k, direction, mass_threshold
         )
-        outcomes_np = np.asarray(outcomes, dtype=np.float64)
-        probs_np = np.asarray(probs, dtype=np.float64)
+        outcomes_np = _vector_to_ndarray(outcomes)
+        probs_np = _vector_to_ndarray(probs)
 
         if direction == DIR_POS:
             return outcomes_np, probs_np, neg_k - 1, last_k
@@ -92,20 +111,20 @@ cdef tuple _build_discrete_gaussian_asymmetrical(
             return outcomes_np, probs_np, last_k, pos_k - 1
 
 
-cdef void _append_tail(list outcomes,
-                       list probabilities,
+cdef void _append_tail(vector[double]& outcomes,
+                       vector[double]& probabilities,
                        double scale,
                        double r,
                        int neg_k=-1,
                        int pos_k=-1):
 
     if neg_k != -1:
-        outcomes.append(-np.inf)
-        probabilities.append(tail_mass_neg(scale, r, neg_k))
+        outcomes.push_back(-INFINITY)
+        probabilities.push_back(tail_mass_neg(scale, r, neg_k))
 
     if pos_k != -1:
-        outcomes.append(np.inf)
-        probabilities.append(tail_mass_pos(scale, r, pos_k))
+        outcomes.push_back(INFINITY)
+        probabilities.push_back(tail_mass_pos(scale, r, pos_k))
 
 
 
@@ -117,8 +136,8 @@ cdef tuple _expand_one_sided(double scale,
 
     cdef double tail_mass
     cdef int sign
-    cdef list outcomes = []
-    cdef list probabilities = []
+    cdef vector[double] outcomes
+    cdef vector[double] probabilities
     cdef double cum_prob = 0.0
     cdef int k = start_k
     cdef double p, p_cond, remaining
@@ -139,8 +158,8 @@ cdef tuple _expand_one_sided(double scale,
 
         if p > 0:
             p_cond = p / tail_mass
-            outcomes.append(sign * k)
-            probabilities.append(p_cond)
+            outcomes.push_back(sign * k)
+            probabilities.push_back(p_cond)
             cum_prob += p_cond
 
         k += 1
@@ -150,11 +169,11 @@ cdef tuple _expand_one_sided(double scale,
         remaining = 0.0
 
     if direction == DIR_POS:
-        outcomes.append(np.inf)
+        outcomes.push_back(INFINITY)
     else:
-        outcomes.append(-np.inf)
+        outcomes.push_back(-INFINITY)
 
-    probabilities.append(remaining)
+    probabilities.push_back(remaining)
 
     return outcomes, probabilities, k - 1
 
@@ -163,8 +182,8 @@ cdef tuple _expand_two_sided_symmetric(double scale,
                                        double r,
                                        double mass_threshold):
 
-    cdef list outcomes = []
-    cdef list probabilities = []
+    cdef vector[double] outcomes
+    cdef vector[double] probabilities
 
     cdef double cum_prob = 0.0
     cdef int k = 0
@@ -175,8 +194,8 @@ cdef tuple _expand_two_sided_symmetric(double scale,
         p_pos = p_k(scale, r, k)
 
         if p_pos > 0:
-            outcomes.append(k)
-            probabilities.append(p_pos)
+            outcomes.push_back(k)
+            probabilities.push_back(p_pos)
             cum_prob += p_pos
 
         if k != 0:
@@ -184,8 +203,8 @@ cdef tuple _expand_two_sided_symmetric(double scale,
             p_neg = p_k(scale, r, -k)
 
             if p_neg > 0:
-                outcomes.append(-k)
-                probabilities.append(p_neg)
+                outcomes.push_back(-k)
+                probabilities.push_back(p_neg)
                 cum_prob += p_neg
 
         k += 1
@@ -201,16 +220,16 @@ cdef tuple _expand_two_sided_asymmetric(double scale,
                                         int pos_k,
                                         int neg_k):
 
-    cdef list outcomes = []
-    cdef list probabilities = []
+    cdef vector[double] outcomes
+    cdef vector[double] probabilities
 
     cdef double cum_prob = 0.0
     cdef double p_pos, p_neg, p0
 
     if pos_k == 0 and neg_k == 0:
         p0 = p_k(scale, r, 0)
-        outcomes.append(0)
-        probabilities.append(p0)
+        outcomes.push_back(0.0)
+        probabilities.push_back(p0)
         cum_prob += p0
         pos_k = 1
         neg_k = 1
@@ -221,13 +240,13 @@ cdef tuple _expand_two_sided_asymmetric(double scale,
         p_neg = p_k(scale, r, -neg_k)
 
         if p_pos >= p_neg:
-            outcomes.append(pos_k)
-            probabilities.append(p_pos)
+            outcomes.push_back(pos_k)
+            probabilities.push_back(p_pos)
             cum_prob += p_pos
             pos_k += 1
         else:
-            outcomes.append(-neg_k)
-            probabilities.append(p_neg)
+            outcomes.push_back(-neg_k)
+            probabilities.push_back(p_neg)
             cum_prob += p_neg
             neg_k += 1
 
