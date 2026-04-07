@@ -18,7 +18,7 @@ cdef inline cnp.ndarray[cnp.float64_t, ndim=1] _vector_to_ndarray(
 
     return arr
 
-cpdef tuple build_discrete_gaussian_symmetrical(
+def build_discrete_gaussian_symmetrical(
     double r=0.0,
     double mass_threshold=0.99,
     int start_k=0,
@@ -59,7 +59,7 @@ cdef tuple _build_discrete_gaussian_symmetrical(
 
     return outcomes_np, probs_np, last_k
 
-cpdef tuple build_discrete_gaussian_asymmetrical(
+def build_discrete_gaussian_asymmetrical(
     double r=0.0,
     double mass_threshold=0.99,
     int pos_k=0,

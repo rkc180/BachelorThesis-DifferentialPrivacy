@@ -19,20 +19,3 @@ cdef tuple _build_discrete_gaussian_asymmetrical(
     int direction=*,
     double distribution_scale=*
 )
-
-cpdef tuple build_discrete_gaussian_symmetrical(
-    double r=*,
-    double mass_threshold=*,
-    int start_k=*,
-    object direction=*,
-    double distribution_scale=*
-)
-
-cpdef tuple build_discrete_gaussian_asymmetrical(
-    double r=*,
-    double mass_threshold=*,
-    int pos_k=*,
-    int neg_k=*,
-    object direction=*,
-    double distribution_scale=*
-)

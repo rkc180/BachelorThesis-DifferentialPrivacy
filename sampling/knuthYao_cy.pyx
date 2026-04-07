@@ -30,6 +30,9 @@ cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
                     return row
 
 
+def knuth_yao_draw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
+    return knuth_yao_redraw(bitbuf, probability_matrix)
+
 cdef int8_t[:, :] _build_probability_matrix_from_view(
     double[:] probs,
     int max_bits,
@@ -64,3 +67,15 @@ cdef int8_t[:, :] _build_probability_matrix_from_view(
 
     return matrix
 
+
+def build_probability_matrix(
+    object probabilities,
+    int max_bits=64,
+    bint validate=True
+):
+    cdef double[:] probs = np.asarray(probabilities, dtype=np.float64)
+    return _build_probability_matrix_from_view(
+        probs=probs,
+        max_bits=max_bits,
+        validate=validate
+    )
