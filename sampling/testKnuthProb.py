@@ -1,0 +1,203 @@
+import argparse
+
+import numpy as np
+import torch
+import torchcsprng as csprng
+
+from BitStream_cy import BitBuffer
+from buildDiscreteGaussian_cy import build_discrete_gaussian_symmetrical
+from knuthYao_cy import build_probability_matrix, knuth_yao_draw
+
+
+def _format_outcome(value):
+    if np.isneginf(value):
+        return "-inf"
+    if np.isposinf(value):
+        return "+inf"
+    if float(value).is_integer():
+        return str(int(value))
+    return f"{value:.6f}"
+
+
+def _run_simulation(
+    num_simulations,
+    r,
+    sigma,
+    mass_threshold,
+    max_bits,
+    words_per_batch,
+    use_gpu,
+):
+    outcomes, probabilities, last_k = build_discrete_gaussian_symmetrical(
+        r=r,
+        mass_threshold=mass_threshold,
+        start_k=0,
+        direction="both",
+        distribution_scale=sigma,
+    )
+
+    probability_matrix = build_probability_matrix(
+        probabilities,
+        max_bits=max_bits,
+        validate=True,
+    )
+
+    generator = csprng.create_random_device_generator("/dev/random")
+    bitbuf = BitBuffer(
+        generator,
+        use_gpu=use_gpu,
+        words_per_batch=words_per_batch,
+        track_timings=True,
+    )
+
+    counts = {idx: 0 for idx in range(len(outcomes))}
+    for _ in range(num_simulations):
+        sample_idx = knuth_yao_draw(bitbuf, probability_matrix)
+        counts[sample_idx] += 1
+
+    observed = np.array(
+        [counts[idx] / num_simulations for idx in range(len(outcomes))],
+        dtype=np.float64,
+    )
+    differences = observed - probabilities
+
+    return {
+        "outcomes": outcomes,
+        "probabilities": probabilities,
+        "observed": observed,
+        "differences": differences,
+        "last_k": last_k,
+        "bits_per_draw": bitbuf.bits_used / num_simulations,
+        "bitbuf": bitbuf,
+    }
+
+
+def _print_report(results, num_simulations, r, sigma, mass_threshold, max_bits, use_gpu):
+    outcomes = results["outcomes"]
+    probabilities = results["probabilities"]
+    observed = results["observed"]
+    differences = results["differences"]
+    bitbuf = results["bitbuf"]
+
+    print("Knuth-Yao probability comparison")
+    print("================================")
+    print(f"simulations      : {num_simulations:,}")
+    print(f"r                : {r}")
+    print(f"distribution_scale: {sigma}")
+    print(f"mass_threshold   : {mass_threshold}")
+    print(f"max_bits         : {max_bits}")
+    print(f"use_gpu_bitbuffer: {use_gpu}")
+    print(f"last_k           : {results['last_k']}")
+    print(f"bits/draw        : {results['bits_per_draw']:.4f}")
+    print(f"bitbuf_refills   : {bitbuf.refill_count}")
+    print(f"bitbuf_refill_s  : {bitbuf.refill_time_seconds:.6f}")
+    print()
+    print("Outcome   Expected     Observed      Diff")
+    print("----------------------------------------------")
+
+    for outcome, expected, actual, diff in zip(outcomes, probabilities, observed, differences):
+        print(
+            f"{_format_outcome(outcome):>7}  "
+            f"{expected * 100:>9.4f}%  "
+            f"{actual * 100:>9.4f}%  "
+            f"{diff * 100:>+9.4f}%"
+        )
+
+    total_variation = 0.5 * np.abs(differences).sum()
+    max_abs_diff = np.abs(differences).max()
+
+    print()
+    print(f"total_variation_distance: {total_variation:.6f}")
+    print(f"max_absolute_difference : {max_abs_diff:.6f}")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=(
+            "Compare the discrete Gaussian probabilities against the empirical "
+            "Knuth-Yao draw distribution using the Cython implementations."
+        )
+    )
+    parser.add_argument(
+        "simulations",
+        nargs="?",
+        type=int,
+        help="Optional positional alias for --num-simulations.",
+    )
+    parser.add_argument(
+        "-n",
+        "--num-simulations",
+        type=int,
+        default=None,
+        help="Number of Knuth-Yao draws to simulate.",
+    )
+    parser.add_argument(
+        "--r",
+        type=float,
+        default=0.0,
+        help="Offset parameter for the discrete Gaussian.",
+    )
+    parser.add_argument(
+        "--sigma",
+        type=float,
+        default=1.0,
+        help="Distribution scale passed to build_discrete_gaussian_symmetrical.",
+    )
+    parser.add_argument(
+        "--mass-threshold",
+        type=float,
+        default=0.99,
+        help="Probability mass captured before adding tail outcomes.",
+    )
+    parser.add_argument(
+        "--max-bits",
+        type=int,
+        default=64,
+        help="Number of bits used to build the Knuth-Yao probability matrix.",
+    )
+    parser.add_argument(
+        "--words-per-batch",
+        type=int,
+        default=1 << 16,
+        help="BitBuffer batch size in 64-bit words.",
+    )
+    parser.add_argument(
+        "--use-gpu",
+        action="store_true",
+        help="Use CUDA to generate random words for the BitBuffer.",
+    )
+    args = parser.parse_args()
+
+    num_simulations = (
+        args.num_simulations
+        if args.num_simulations is not None
+        else args.simulations
+        if args.simulations is not None
+        else 100000
+    )
+    if num_simulations <= 0:
+        raise ValueError("num_simulations must be positive")
+
+    use_gpu = args.use_gpu and torch.cuda.is_available()
+    results = _run_simulation(
+        num_simulations=num_simulations,
+        r=args.r,
+        sigma=args.sigma,
+        mass_threshold=args.mass_threshold,
+        max_bits=args.max_bits,
+        words_per_batch=args.words_per_batch,
+        use_gpu=use_gpu,
+    )
+    _print_report(
+        results=results,
+        num_simulations=num_simulations,
+        r=args.r,
+        sigma=args.sigma,
+        mass_threshold=args.mass_threshold,
+        max_bits=args.max_bits,
+        use_gpu=use_gpu,
+    )
+
+
+if __name__ == "__main__":
+    main()
