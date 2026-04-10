@@ -5,10 +5,6 @@ import numpy as np
 cimport numpy as cnp
 from BitStream_cy cimport BitBuffer
 
-cache = {}
-
-cdef int R_GRID = 2048
-
 cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
     cdef:
         Py_ssize_t rows = probability_matrix.shape[0]

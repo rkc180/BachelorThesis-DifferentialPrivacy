@@ -15,8 +15,8 @@ from buildDiscreteGaussian_cy cimport (
 )
 from knuthYao_cy cimport _build_probability_matrix_from_view
 
-cache_sym_tables = {}
-cdef int R_GRID = 1024
+cache_sym_tables = {} # Type is Symmetric sampling table
+cdef int R_GRID = 1024 # Amount of bins for prob distributions based on r (only in symmetric case)
 
 
 cdef class SymmetricSamplingTable:
@@ -24,7 +24,7 @@ cdef class SymmetricSamplingTable:
     cdef int8_t[:, :] probability_matrix
     cdef int k_max
 
-
+# Helper used to track timings 
 cdef inline uint64_t monotonic_ns():
     cdef timespec ts
     clock_gettime(CLOCK_MONOTONIC, &ts)
@@ -34,7 +34,7 @@ cdef inline uint64_t monotonic_ns():
 cdef inline bint _is_tail_sentinel(double value):
     return value == INFINITY or value == -INFINITY
 
-
+# returns SST if cached, otherwise calcualtes, caches and returns the result
 cdef inline SymmetricSamplingTable _get_symmetric_sampling_table(
     double r,
     double distribution_scale,
@@ -120,6 +120,7 @@ cpdef sample_snapped_point(
 
             startTimeNs = monotonic_ns()
 
+            # If "base case" we can use the caching
             if symmetric and direction == DIR_BOTH and start_k == 0:
                 sym_table = _get_symmetric_sampling_table(
                     r=r,
@@ -129,6 +130,7 @@ cpdef sample_snapped_point(
                 outcomes = sym_table.outcomes
                 P = sym_table.probability_matrix
                 k_max = sym_table.k_max
+            # If we are not in the "base case" we need to calculate the table without caching (i.e sampling from tail)
             elif symmetric:
                 outcomes, probabilities, k_max = _build_discrete_gaussian_symmetrical(
                     r=r,
@@ -137,6 +139,7 @@ cpdef sample_snapped_point(
                     distribution_scale=distribution_scale,
                     mass_threshold=mass_threshold
                 )
+            # Assymetric case is not currently used but was added to check if it improved bit usage when sampling (it did not)
             else:
                 outcomes, probabilities, neg_k_max, pos_k_max = _build_discrete_gaussian_asymmetrical(
                     r=r,
@@ -149,8 +152,10 @@ cpdef sample_snapped_point(
 
             buildTimeNs += monotonic_ns() - startTimeNs
 
+            # Using cache for the "base case" so it has already been calculated and the cost is actually in the build dist step for this case
             if symmetric and direction == DIR_BOTH and start_k == 0:
                 pass
+            # Otherwise build the probability matrix
             else:
                 startTimeNs = monotonic_ns()
 
@@ -168,6 +173,7 @@ cpdef sample_snapped_point(
 
             sampled_k = outcomes[idx]
 
+            # Not a tail so we are done
             if not _is_tail_sentinel(sampled_k):
                 break
 

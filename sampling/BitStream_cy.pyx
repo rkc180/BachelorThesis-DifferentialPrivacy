@@ -41,7 +41,7 @@ cdef class BitBuffer:
                 device="cuda",
                 dtype=torch.int64,
                 generator=self.gen
-            ).cpu()   # move to CPU for fast access
+            ).cpu()   # move to CPU for fast access when sampling (since knuth yao is on CPU)
 
         else:
             arr = torch.randint(
