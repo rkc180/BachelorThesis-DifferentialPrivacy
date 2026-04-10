@@ -7,8 +7,8 @@ from BitStream_cy cimport BitBuffer
 
 cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
     cdef:
-        Py_ssize_t rows = probability_matrix.shape[0]
-        Py_ssize_t cols = probability_matrix.shape[1]
+        Py_ssize_t cols = probability_matrix.shape[0]
+        Py_ssize_t rows = probability_matrix.shape[1]
         Py_ssize_t row, col
         long d
         int r
@@ -21,7 +21,7 @@ cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
             d = 2 * d + r
 
             for row in range(rows - 1, -1, -1):
-                d -= probability_matrix[row, col]
+                d -= probability_matrix[col, row]
                 if d < 0:
                     return row
 
@@ -40,7 +40,7 @@ cdef int8_t[:, :] _build_probability_matrix_from_view(
         double total = 0.0
         double p = 0.0
         int8_t[:, :] matrix = cython.view.array(
-            shape=(n, max_bits),
+            shape=(max_bits, n),
             itemsize=cython.sizeof(int8_t),
             format="b",
             mode="c"
@@ -58,7 +58,7 @@ cdef int8_t[:, :] _build_probability_matrix_from_view(
 
         for j in range(max_bits):
             p *= 2
-            matrix[i, j] = <int8_t>p
+            matrix[j, i] = <int8_t>p
             p -= <int>p
 
     return matrix
