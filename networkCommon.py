@@ -17,6 +17,10 @@ def build_model() -> nn.Module:
     )
 
 
+def get_device(force_cpu: bool = False) -> torch.device:
+    return torch.device("cpu") if force_cpu else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
 def load_mnist(
     train_batch_size: int,
     eval_batch_size: int,
@@ -77,11 +81,13 @@ def run_private_training(
     noise_multiplier: float = 1.0,
     max_grad_norm: float = 4.0,
 ) -> None:
-    device = torch.device("cpu")
+    device = get_device()
     train_loader, test_loader = load_mnist(
         train_batch_size=train_batch_size,
         eval_batch_size=eval_batch_size,
     )
+
+    print(f"device={device.type}")
 
     model = build_model().to(device)
     optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)

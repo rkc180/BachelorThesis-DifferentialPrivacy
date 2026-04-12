@@ -9,7 +9,7 @@ import torch
 from torch import nn
 
 from OpacusConnector import clear_bit_buffer_cache, make_snapped_privacy_engine
-from networkCommon import build_model, evaluate, load_mnist
+from networkCommon import build_model, evaluate, get_device, load_mnist
 
 
 def _mean(values: list[float]) -> float:
@@ -33,7 +33,7 @@ def run_trial(
     torch.manual_seed(0)
     clear_bit_buffer_cache()
 
-    device = torch.device("cpu")
+    device = get_device()
     train_loader, test_loader = load_mnist(
         train_batch_size=batch_size,
         eval_batch_size=batch_size,
@@ -123,6 +123,7 @@ def main() -> None:
     subset_size = 4096
     test_subset_size = 2048
     epochs = 2
+    device = get_device()
 
     scenarios = [
         ("default/secure", False, True),
@@ -130,7 +131,7 @@ def main() -> None:
     ]
 
     print(
-        f"Benchmark on CPU, batch_size={batch_size}, "
+        f"Benchmark on {device.type.upper()}, batch_size={batch_size}, "
         f"train_subset_size={subset_size}, test_subset_size={test_subset_size}, epochs={epochs}"
     )
     print(
