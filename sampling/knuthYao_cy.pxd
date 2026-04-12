@@ -1,5 +1,5 @@
 from libc.stdint cimport int8_t
-from BitStream_cy cimport BitBuffer
+from sampling.BitStream_cy cimport BitBuffer
 
 cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix)
 

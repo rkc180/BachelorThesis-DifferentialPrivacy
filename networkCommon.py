@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+from torch import nn
+from torch.utils.data import DataLoader, Subset
+from torchvision import datasets, transforms
+
+
+def build_model() -> nn.Module:
+    return nn.Sequential(
+        nn.Flatten(),
+        nn.Linear(28 * 28, 128),
+        nn.ReLU(),
+        nn.Linear(128, 10),
+    )
+
+
+def load_mnist(
+    train_batch_size: int,
+    eval_batch_size: int,
+    train_subset_size: int | None = None,
+    test_subset_size: int | None = None,
+):
+    data_root = Path(__file__).resolve().parent / "data"
+    transform = transforms.ToTensor()
+
+    train_dataset = datasets.MNIST(
+        root=data_root,
+        train=True,
+        download=True,
+        transform=transform,
+    )
+    test_dataset = datasets.MNIST(
+        root=data_root,
+        train=False,
+        download=True,
+        transform=transform,
+    )
+
+    if train_subset_size is not None:
+        train_dataset = Subset(train_dataset, range(train_subset_size))
+    if test_subset_size is not None:
+        test_dataset = Subset(test_dataset, range(test_subset_size))
+
+    train_loader = DataLoader(train_dataset, batch_size=train_batch_size, shuffle=True)
+    test_loader = DataLoader(test_dataset, batch_size=eval_batch_size, shuffle=False)
+    return train_loader, test_loader
+
+
+def evaluate(model: nn.Module, data_loader: DataLoader, device: torch.device) -> float:
+    model.eval()
+    total = 0
+    correct = 0
+
+    with torch.no_grad():
+        for images, labels in data_loader:
+            images = images.to(device)
+            labels = labels.to(device)
+            logits = model(images)
+            predictions = logits.argmax(dim=1)
+            total += labels.size(0)
+            correct += (predictions == labels).sum().item()
+
+    return correct / total if total else 0.0
+
+
+def run_private_training(
+    *,
+    privacy_engine,
+    num_epochs: int = 3,
+    max_steps_per_epoch: int = 20,
+    train_batch_size: int = 64,
+    eval_batch_size: int = 128,
+    learning_rate: float = 0.15,
+    noise_multiplier: float = 1.0,
+    max_grad_norm: float = 4.0,
+) -> None:
+    device = torch.device("cpu")
+    train_loader, test_loader = load_mnist(
+        train_batch_size=train_batch_size,
+        eval_batch_size=eval_batch_size,
+    )
+
+    model = build_model().to(device)
+    optimizer = torch.optim.SGD(model.parameters(), lr=learning_rate)
+    criterion = nn.CrossEntropyLoss()
+
+    model, optimizer, train_loader = privacy_engine.make_private(
+        module=model,
+        optimizer=optimizer,
+        data_loader=train_loader,
+        noise_multiplier=noise_multiplier,
+        max_grad_norm=max_grad_norm,
+        poisson_sampling=True,
+        grad_sample_mode="functorch",
+    )
+
+    model.train()
+    global_step = 0
+    for epoch in range(1, num_epochs + 1):
+        for step, (images, labels) in enumerate(train_loader, start=1):
+            # Opacus' per-sample gradient hooks behave more cleanly when the forward
+            # inputs participate in autograd.
+            images = images.to(device).requires_grad_(True)
+            labels = labels.to(device)
+
+            optimizer.zero_grad()
+            logits = model(images)
+            loss = criterion(logits, labels)
+            loss.backward()
+            optimizer.step()
+
+            global_step += 1
+            if step % 5 == 0 or step == 1 or step == max_steps_per_epoch:
+                print(
+                    f"epoch={epoch} step={step} global_step={global_step} "
+                    f"loss={loss.item():.4f}"
+                )
+            if step >= max_steps_per_epoch:
+                break
+
+    epsilon = privacy_engine.get_epsilon(delta=1e-5)
+    accuracy = evaluate(model, test_loader, device)
+
+    print(f"epsilon={epsilon:.4f} delta=1e-5")
+    print(f"test_accuracy={accuracy:.4f}")

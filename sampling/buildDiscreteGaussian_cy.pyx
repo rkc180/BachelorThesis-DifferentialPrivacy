@@ -1,9 +1,9 @@
-from cdfHelpers_cy cimport p_k, tail_mass_pos, tail_mass_neg
+from sampling.cdfHelpers_cy cimport p_k, tail_mass_pos, tail_mass_neg
 import numpy as np
 cimport numpy as cnp
 from libcpp.vector cimport vector
 from libc.math cimport INFINITY
-from dirToInt_cy cimport _direction_to_int
+from sampling.dirToInt_cy cimport _direction_to_int
 
 
 cdef inline cnp.ndarray[cnp.float64_t, ndim=1] _vector_to_ndarray(
