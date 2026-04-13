@@ -25,6 +25,7 @@ def run_trial(
     label: str,
     use_snapped: bool,
     secure_mode: bool,
+    device: torch.device,
     batch_size: int,
     subset_size: int,
     test_subset_size: int,
@@ -32,8 +33,6 @@ def run_trial(
 ) -> dict[str, float | str]:
     torch.manual_seed(0)
     clear_bit_buffer_cache()
-
-    device = get_device()
     train_loader, test_loader = load_mnist(
         train_batch_size=batch_size,
         eval_batch_size=batch_size,
@@ -48,6 +47,7 @@ def run_trial(
         privacy_engine = make_snapped_privacy_engine(
             alpha=1.0,
             secure_mode=secure_mode,
+            use_gpu_bitbuffer=device.type == "cuda",
         )
     else:
         privacy_engine = PrivacyEngine(secure_mode=secure_mode)
@@ -123,7 +123,7 @@ def main() -> None:
     subset_size = 4096
     test_subset_size = 2048
     epochs = 2
-    device = get_device()
+    device = get_device(force_cpu=True)
 
     scenarios = [
         ("default/secure", False, True),
@@ -144,6 +144,7 @@ def main() -> None:
             label=label,
             use_snapped=use_snapped,
             secure_mode=secure_mode,
+            device=device,
             batch_size=batch_size,
             subset_size=subset_size,
             test_subset_size=test_subset_size,
