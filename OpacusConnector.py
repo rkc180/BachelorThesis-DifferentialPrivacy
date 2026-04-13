@@ -273,11 +273,14 @@ def make_snapped_privacy_engine(
     gamma: float = 0.0,
     gamma_a: float | None = None,
     gamma_b: float | None = None,
-    use_gpu_bitbuffer: bool = True,
+    use_gpu_bitbuffer: bool | None = None,
     words_per_batch: int = 1 << 16,
     accountant: str = "prv",
     secure_mode: bool = True,
 ) -> SnappedPrivacyEngine:
+    if use_gpu_bitbuffer is None:
+        use_gpu_bitbuffer = torch.cuda.is_available()
+
     if gamma_mode == "affine":
         if gamma_a is None:
             gamma_a = torch.rand(1).item()
