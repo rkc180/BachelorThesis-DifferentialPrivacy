@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import types
 import statistics
 import time
 import warnings
@@ -10,6 +11,46 @@ from torch import nn
 
 from OpacusConnector import clear_bit_buffer_cache, make_snapped_privacy_engine
 from networkCommon import build_model, evaluate, get_device, load_mnist
+
+
+class OptimizerStepProfiler:
+    def __init__(self, optimizer) -> None:
+        self.optimizer = optimizer
+        self.clip_times: list[float] = []
+        self.add_noise_times: list[float] = []
+        self.scale_times: list[float] = []
+        self.optimizer_step_times: list[float] = []
+        self._install()
+
+    def _time_call(self, name: str, original):
+        times = getattr(self, f"{name}_times")
+
+        def wrapped(instance, *args, **kwargs):
+            start = time.perf_counter()
+            try:
+                return original(*args, **kwargs)
+            finally:
+                times.append(time.perf_counter() - start)
+
+        return wrapped
+
+    def _install(self) -> None:
+        self.optimizer.clip_and_accumulate = types.MethodType(
+            self._time_call("clip", self.optimizer.clip_and_accumulate),
+            self.optimizer,
+        )
+        self.optimizer.add_noise = types.MethodType(
+            self._time_call("add_noise", self.optimizer.add_noise),
+            self.optimizer,
+        )
+        self.optimizer.scale_grad = types.MethodType(
+            self._time_call("scale", self.optimizer.scale_grad),
+            self.optimizer,
+        )
+        self.optimizer.original_optimizer.step = types.MethodType(
+            self._time_call("optimizer_step", self.optimizer.original_optimizer.step),
+            self.optimizer.original_optimizer,
+        )
 
 
 def _mean(values: list[float]) -> float:
@@ -61,10 +102,13 @@ def run_trial(
         poisson_sampling=True,
         grad_sample_mode="functorch",
     )
+    step_profiler = OptimizerStepProfiler(optimizer)
 
     step_times: list[float] = []
     epoch_times: list[float] = []
     losses: list[float] = []
+    forward_times: list[float] = []
+    backward_times: list[float] = []
     model.train()
 
     loop_start = time.perf_counter()
@@ -75,9 +119,14 @@ def run_trial(
             labels = labels.to(device)
 
             optimizer.zero_grad()
+            forward_start = time.perf_counter()
             logits = model(images)
             loss = criterion(logits, labels)
+            forward_times.append(time.perf_counter() - forward_start)
+
+            backward_start = time.perf_counter()
             loss.backward()
+            backward_times.append(time.perf_counter() - backward_start)
 
             step_start = time.perf_counter()
             optimizer.step()
@@ -100,6 +149,12 @@ def run_trial(
         "avg_loss": _mean(losses),
         "test_accuracy": test_accuracy,
         "epsilon": privacy_engine.get_epsilon(delta=1e-5),
+        "avg_forward_ms": _mean(forward_times) * 1000,
+        "avg_backward_ms": _mean(backward_times) * 1000,
+        "avg_clip_ms": _mean(step_profiler.clip_times) * 1000,
+        "avg_add_noise_ms": _mean(step_profiler.add_noise_times) * 1000,
+        "avg_scale_ms": _mean(step_profiler.scale_times) * 1000,
+        "avg_opt_step_ms": _mean(step_profiler.optimizer_step_times) * 1000,
     }
 
 
@@ -118,12 +173,23 @@ def format_row(result: dict[str, float | str]) -> str:
     )
 
 
+def format_breakdown(result: dict[str, float | str]) -> str:
+    return (
+        f"  breakdown(ms/step): forward={result['avg_forward_ms']:.3f} "
+        f"backward={result['avg_backward_ms']:.3f} "
+        f"clip={result['avg_clip_ms']:.3f} "
+        f"add_noise={result['avg_add_noise_ms']:.3f} "
+        f"scale={result['avg_scale_ms']:.3f} "
+        f"optimizer={result['avg_opt_step_ms']:.3f}"
+    )
+
+
 def main() -> None:
     batch_size = 64
-    subset_size = 4096
-    test_subset_size = 2048
+    subset_size = 1024  
+    test_subset_size = 512
     epochs = 2
-    device = get_device(force_cpu=True)
+    device = get_device(force_cpu=False)
 
     scenarios = [
         ("default/secure", False, True),
@@ -151,6 +217,7 @@ def main() -> None:
             epochs=epochs,
         )
         print(format_row(result))
+        print(format_breakdown(result))
 
 
 if __name__ == "__main__":
