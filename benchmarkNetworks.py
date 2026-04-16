@@ -76,6 +76,7 @@ def run_trial(
     epochs: int,
     deterministic_secure_seed: int | None = None,
     snapped_parallel_workers: int | None = None,
+    snapped_words_per_batch: int = 1 << 16,
 ) -> dict[str, float | str]:
     torch.manual_seed(0)
     clear_bit_buffer_cache()
@@ -96,6 +97,7 @@ def run_trial(
             use_gpu_bitbuffer=device.type == "cuda",
             deterministic_secure_seed=deterministic_secure_seed,
             cpu_parallel_workers=snapped_parallel_workers,
+            words_per_batch=snapped_words_per_batch,
         )
     else:
         privacy_engine = make_default_privacy_engine(
@@ -194,54 +196,130 @@ def format_breakdown(result: dict[str, float | str]) -> str:
     )
 
 
+def print_table_header() -> None:
+    print(
+        f"{'run':<20} {'epochs':>6} {'steps':>7} {'avg_epoch_s':>12} {'epoch_std_s':>12} {'avg_step_ms':>12} "
+        f"{'loop_s':>11} {'epsilon':>9} {'avg_loss':>10} {'test_acc':>10}"
+    )
+
+
+def print_section(title: str) -> None:
+    print()
+    print(title)
+    print_table_header()
+
+
+def summarize_best(title: str, results: list[dict[str, float | str]]) -> None:
+    snapped_results = [
+        result for result in results
+        if str(result["label"]).startswith("snapped/")
+    ]
+    if not snapped_results:
+        return
+
+    best = min(snapped_results, key=lambda result: float(result["avg_step_ms"]))
+    print()
+    print(
+        f"Best {title}: {best['label']} "
+        f"(avg_step_ms={best['avg_step_ms']:.3f}, "
+        f"add_noise_ms={best['avg_add_noise_ms']:.3f}, "
+        f"test_acc={best['test_accuracy']:.4f})"
+    )
+
+
 def main() -> None:
     batch_size = 64
     subset_size = 1024  
     test_subset_size = 512
     epochs = 2
     deterministic_secure_seed = 1234
-    snapped_parallel_workers = 8
+    snapped_parallel_workers_options = [1, 2, 4, 6, 8]
+    snapped_words_per_batch_options = [1 << 12, 1 << 14, 1 << 16]
     
-    scenarios = [
-        ("default/secure/cpu", False, True, False),
-        (f"snapped/secure/cpu/x{snapped_parallel_workers}", True, True, False),
-    ]
-
-    if torch.cuda.is_available():
-        scenarios.extend([
-            ("default/secure/gpu", False, True, True),
-            (f"snapped/secure/gpu/x{snapped_parallel_workers}", True, True, True),
-        ])
-
     print(
         f"Benchmark, batch_size={batch_size}, "
         f"train_subset_size={subset_size}, test_subset_size={test_subset_size}, epochs={epochs}"
     )
-    print(
-        f"{'run':<20} {'epochs':>6} {'steps':>7} {'avg_epoch_s':>12} {'epoch_std_s':>12} {'avg_step_ms':>12} "
-        f"{'loop_s':>11} {'epsilon':>9} {'avg_loss':>10} {'test_acc':>10}"
-    )
 
-    for label, use_snapped, secure_mode, use_gpu in scenarios:
-        device = use_gpu and get_device() or get_device(force_cpu=True)
-        if use_gpu and device.type != "cuda":
-            warnings.warn(
-                f"GPU requested for scenario '{label}' but no CUDA device found. Running on CPU instead."
+    cpu_scenarios = [
+        ("default/secure", False, True, False, 1 << 16, 1),
+        *[
+            (
+                f"snapped/x{snapped_parallel_workers}/w{words_per_batch}",
+                True,
+                True,
+                False,
+                words_per_batch,
+                snapped_parallel_workers
             )
+            for snapped_parallel_workers in snapped_parallel_workers_options
+            for words_per_batch in snapped_words_per_batch_options
+        ],
+    ]
+
+    print_section("CPU")
+    cpu_results: list[dict[str, float | str]] = []
+    for label, use_snapped, secure_mode, use_gpu, snapped_words_per_batch, snapped_parallel_workers in cpu_scenarios:
         result = run_trial(
             label=label,
             use_snapped=use_snapped,
             secure_mode=secure_mode,
-            device=use_gpu and get_device() or get_device(force_cpu=True),
+            device=get_device(force_cpu=True),
             batch_size=batch_size,
             subset_size=subset_size,
             test_subset_size=test_subset_size,
             epochs=epochs,
             deterministic_secure_seed=deterministic_secure_seed,
             snapped_parallel_workers=snapped_parallel_workers,
+            snapped_words_per_batch=snapped_words_per_batch,
         )
+        cpu_results.append(result)
         print(format_row(result))
         print(format_breakdown(result))
+    summarize_best("CPU", cpu_results)
+
+    if torch.cuda.is_available():
+        gpu_scenarios = [
+            ("default/secure", False, True, True, 1 << 16, 1),
+            *[
+                (
+                    f"snapped/x{snapped_parallel_workers}/w{words_per_batch}",
+                    True,
+                    True,
+                    True,
+                    words_per_batch,
+                    snapped_parallel_workers
+                )
+                for snapped_parallel_workers in snapped_parallel_workers_options
+                for words_per_batch in snapped_words_per_batch_options
+            ],
+        ]
+
+        print_section("CUDA")
+        gpu_results: list[dict[str, float | str]] = []
+        for label, use_snapped, secure_mode, use_gpu, snapped_words_per_batch, snapped_parallel_workers in gpu_scenarios:
+            device = get_device()
+            if device.type != "cuda":
+                warnings.warn(
+                    f"GPU requested for scenario '{label}' but no CUDA device found. Running on CPU instead."
+                )
+            result = run_trial(
+                label=label,
+                use_snapped=use_snapped,
+                secure_mode=secure_mode,
+                device=device,
+                batch_size=batch_size,
+                subset_size=subset_size,
+                test_subset_size=test_subset_size,
+                epochs=epochs,
+                deterministic_secure_seed=deterministic_secure_seed,
+                snapped_parallel_workers=snapped_parallel_workers,
+                snapped_words_per_batch=snapped_words_per_batch,
+            )
+            gpu_results.append(result)
+            print(format_row(result))
+            print(format_breakdown(result))
+        summarize_best("CUDA", gpu_results)
 
 
 if __name__ == "__main__":
