@@ -118,13 +118,14 @@ cdef inline double _finish_snapped_point_from_tail(
 cdef inline double _sample_snapped_point_core(
     double fx,
     double alpha,
+    double inv_alpha,
     double gamma,
     double distribution_scale,
     double mass_threshold,
     BitBuffer bitbuf
 ):
     cdef:
-        double m, r
+        double m, r, scaled_fx
 
         SymmetricSamplingTable sym_table
         cnp.float64_t[:] outcomes
@@ -133,8 +134,9 @@ cdef inline double _sample_snapped_point_core(
         int k_max
         double sampled_k
 
-    m = floor(fx / alpha - gamma + 0.5)
-    r = (fx / alpha - gamma) - m
+    scaled_fx = fx * inv_alpha - gamma
+    m = floor(scaled_fx + 0.5)
+    r = scaled_fx - m
 
     sym_table = _get_symmetric_sampling_table(
         r=r,
@@ -257,12 +259,14 @@ cpdef sample_snapped_point(
     bint verbose=False
 ):
     cdef double distribution_scale
+    cdef double inv_alpha
     cdef double mass_threshold = DEFAULT_MASS_THRESHOLD
 
     if not symmetric:
         raise ValueError("Asymmetrical snapped sampling is no longer supported")
 
     distribution_scale = alpha / sigma
+    inv_alpha = 1.0 / alpha
     _prepare_symmetric_cache(
         distribution_scale=distribution_scale,
         mass_threshold=mass_threshold
@@ -271,6 +275,7 @@ cpdef sample_snapped_point(
     return _sample_snapped_point_core(
         fx=fx,
         alpha=alpha,
+        inv_alpha=inv_alpha,
         gamma=gamma,
         distribution_scale=distribution_scale,
         mass_threshold=mass_threshold,
@@ -295,27 +300,31 @@ cpdef sample_snapped_points_affine_gamma(
         Py_ssize_t i
         double gamma_i
         double distribution_scale
+        double inv_alpha
         double mass_threshold = DEFAULT_MASS_THRESHOLD
 
     if not symmetric:
         raise ValueError("Asymmetrical snapped sampling is no longer supported")
 
     distribution_scale = alpha / sigma
+    inv_alpha = 1.0 / alpha
     _prepare_symmetric_cache(
         distribution_scale=distribution_scale,
         mass_threshold=mass_threshold
     )
 
+    gamma_i = gamma_a * start_index + gamma_b
     for i in range(n):
-        gamma_i = gamma_a * (start_index + i) + gamma_b
         snapped_view[i] = _sample_snapped_point_core(
             fx=fx_values[i],
             alpha=alpha,
+            inv_alpha=inv_alpha,
             gamma=gamma_i,
             distribution_scale=distribution_scale,
             mass_threshold=mass_threshold,
             bitbuf=bitbuf
         )
+        gamma_i += gamma_a
 
     return snapped
 
@@ -336,24 +345,28 @@ cpdef void fill_snapped_points_affine_gamma(
         Py_ssize_t i
         double gamma_i
         double distribution_scale
+        double inv_alpha
         double mass_threshold = DEFAULT_MASS_THRESHOLD
 
     if not symmetric:
         raise ValueError("Asymmetrical snapped sampling is no longer supported")
 
     distribution_scale = alpha / sigma
+    inv_alpha = 1.0 / alpha
     _prepare_symmetric_cache(
         distribution_scale=distribution_scale,
         mass_threshold=mass_threshold
     )
 
+    gamma_i = gamma_a * start_index + gamma_b
     for i in range(n):
-        gamma_i = gamma_a * (start_index + i) + gamma_b
         snapped_out[i] = _sample_snapped_point_core(
             fx=fx_values[i],
             alpha=alpha,
+            inv_alpha=inv_alpha,
             gamma=gamma_i,
             distribution_scale=distribution_scale,
             mass_threshold=mass_threshold,
             bitbuf=bitbuf
         )
+        gamma_i += gamma_a
