@@ -198,15 +198,20 @@ def main() -> None:
     test_subset_size = 512
     epochs = 2
     deterministic_secure_seed = 1234
-    device = get_device(force_cpu=True)
-
+    
     scenarios = [
-        ("default/secure", False, True),
-        ("snapped/secure", True, True),
+        ("default/secure/cpu", False, True, False),
+        ("snapped/secure/cpu", True, True, False),
     ]
 
+    if torch.cuda.is_available():
+        scenarios.extend([
+            ("default/secure/gpu", False, True, True),
+            ("snapped/secure/gpu", True, True, True),
+        ])
+
     print(
-        f"Benchmark on {device.type.upper()}, batch_size={batch_size}, "
+        f"Benchmark, batch_size={batch_size}, "
         f"train_subset_size={subset_size}, test_subset_size={test_subset_size}, epochs={epochs}"
     )
     print(
@@ -214,12 +219,17 @@ def main() -> None:
         f"{'loop_s':>11} {'epsilon':>9} {'avg_loss':>10} {'test_acc':>10}"
     )
 
-    for label, use_snapped, secure_mode in scenarios:
+    for label, use_snapped, secure_mode, use_gpu in scenarios:
+        device = use_gpu and get_device() or get_device(force_cpu=True)
+        if use_gpu and device.type != "cuda":
+            warnings.warn(
+                f"GPU requested for scenario '{label}' but no CUDA device found. Running on CPU instead."
+            )
         result = run_trial(
             label=label,
             use_snapped=use_snapped,
             secure_mode=secure_mode,
-            device=device,
+            device=use_gpu and get_device() or get_device(force_cpu=True),
             batch_size=batch_size,
             subset_size=subset_size,
             test_subset_size=test_subset_size,
