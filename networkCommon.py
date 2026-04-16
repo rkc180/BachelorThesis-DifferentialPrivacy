@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import statistics
+import time
 
 import torch
 from torch import nn
@@ -70,14 +72,22 @@ def evaluate(model: nn.Module, data_loader: DataLoader, device: torch.device) ->
     return correct / total if total else 0.0
 
 
+def _mean(values: list[float]) -> float:
+    return statistics.fmean(values) if values else 0.0
+
+
+def _stdev(values: list[float]) -> float:
+    return statistics.stdev(values) if len(values) > 1 else 0.0
+
+
 def run_private_training(
     *,
     privacy_engine,
     num_epochs: int = 3,
-    max_steps_per_epoch: int = 20,
+    max_steps_per_epoch: int = 150,
     train_batch_size: int = 64,
     eval_batch_size: int = 128,
-    learning_rate: float = 0.15,
+    learning_rate: float = 0.05,
     noise_multiplier: float = 1.0,
     max_grad_norm: float = 4.0,
 ) -> None:
@@ -105,30 +115,52 @@ def run_private_training(
 
     model.train()
     global_step = 0
+    step_times: list[float] = []
+    epoch_times: list[float] = []
+    loop_start = time.perf_counter()
     for epoch in range(1, num_epochs + 1):
+        epoch_start = time.perf_counter()
         for step, (images, labels) in enumerate(train_loader, start=1):
             # Opacus' per-sample gradient hooks behave more cleanly when the forward
             # inputs participate in autograd.
             images = images.to(device).requires_grad_(True)
             labels = labels.to(device)
 
+            step_start = time.perf_counter()
             optimizer.zero_grad()
             logits = model(images)
             loss = criterion(logits, labels)
             loss.backward()
             optimizer.step()
+            step_times.append(time.perf_counter() - step_start)
 
             global_step += 1
-            if step % 5 == 0 or step == 1 or step == max_steps_per_epoch:
+            if step % 20 == 0 or step == 1 or step == max_steps_per_epoch:
                 print(
                     f"epoch={epoch} step={step} global_step={global_step} "
-                    f"loss={loss.item():.4f}"
+                    f"loss={loss.item():.4f} "
+                    f"step_ms={step_times[-1] * 1000:.3f}"
                 )
             if step >= max_steps_per_epoch:
                 break
+        epoch_duration = time.perf_counter() - epoch_start
+        epoch_times.append(epoch_duration)
+        print(
+            f"epoch={epoch} duration_s={epoch_duration:.3f} "
+            f"avg_step_ms={_mean(step_times) * 1000:.3f}"
+        )
+
+    loop_seconds = time.perf_counter() - loop_start
 
     epsilon = privacy_engine.get_epsilon(delta=1e-5)
     accuracy = evaluate(model, test_loader, device)
 
+    print(
+        f"timing avg_epoch_s={_mean(epoch_times):.3f} "
+        f"epoch_std_s={_stdev(epoch_times):.3f} "
+        f"avg_step_ms={_mean(step_times) * 1000:.3f} "
+        f"step_std_ms={_stdev(step_times) * 1000:.3f} "
+        f"loop_s={loop_seconds:.3f}"
+    )
     print(f"epsilon={epsilon:.4f} delta=1e-5")
     print(f"test_accuracy={accuracy:.4f}")
