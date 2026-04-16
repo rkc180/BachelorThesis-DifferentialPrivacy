@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import torch
+import torchcsprng as csprng
 from opacus import PrivacyEngine
 from opacus.optimizers import DPOptimizer, get_optimizer_class
 from sampling.BitStream_cy import BitBuffer
@@ -63,6 +64,38 @@ def _get_bit_buffer(
 
 def clear_bit_buffer_cache() -> None:
     _BIT_BUFFER_CACHE.clear()
+
+
+def _make_seeded_secure_generator(seed: int) -> torch.Generator:
+    return csprng.create_mt19937_generator(seed)
+
+
+def apply_deterministic_secure_seed(
+    privacy_engine: PrivacyEngine,
+    *,
+    deterministic_secure_seed: int | None = None,
+) -> PrivacyEngine:
+    if deterministic_secure_seed is None or not privacy_engine.secure_mode:
+        return privacy_engine
+
+    privacy_engine.secure_rng = _make_seeded_secure_generator(deterministic_secure_seed)
+    return privacy_engine
+
+
+def make_default_privacy_engine(
+    *,
+    accountant: str = "prv",
+    secure_mode: bool = False,
+    deterministic_secure_seed: int | None = None,
+) -> PrivacyEngine:
+    privacy_engine = PrivacyEngine(
+        accountant=accountant,
+        secure_mode=secure_mode,
+    )
+    return apply_deterministic_secure_seed(
+        privacy_engine,
+        deterministic_secure_seed=deterministic_secure_seed,
+    )
 
 
 def generate_snapped_noise(
@@ -277,6 +310,7 @@ def make_snapped_privacy_engine(
     words_per_batch: int = 1 << 16,
     accountant: str = "prv",
     secure_mode: bool = True,
+    deterministic_secure_seed: int | None = None,
 ) -> SnappedPrivacyEngine:
     if use_gpu_bitbuffer is None:
         use_gpu_bitbuffer = torch.cuda.is_available()
@@ -299,8 +333,12 @@ def make_snapped_privacy_engine(
         use_gpu_bitbuffer=use_gpu_bitbuffer,
         words_per_batch=words_per_batch,
     )
-    return SnappedPrivacyEngine(
+    privacy_engine = SnappedPrivacyEngine(
         snapped_noise=config,
         accountant=accountant,
         secure_mode=secure_mode,
+    )
+    return apply_deterministic_secure_seed(
+        privacy_engine,
+        deterministic_secure_seed=deterministic_secure_seed,
     )

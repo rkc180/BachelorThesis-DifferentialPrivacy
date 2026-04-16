@@ -5,11 +5,14 @@ import statistics
 import time
 import warnings
 
-from opacus import PrivacyEngine
 import torch
 from torch import nn
 
-from OpacusConnector import clear_bit_buffer_cache, make_snapped_privacy_engine
+from OpacusConnector import (
+    clear_bit_buffer_cache,
+    make_default_privacy_engine,
+    make_snapped_privacy_engine,
+)
 from networkCommon import build_model, evaluate, get_device, load_mnist
 
 
@@ -71,6 +74,7 @@ def run_trial(
     subset_size: int,
     test_subset_size: int,
     epochs: int,
+    deterministic_secure_seed: int | None = None,
 ) -> dict[str, float | str]:
     torch.manual_seed(0)
     clear_bit_buffer_cache()
@@ -89,9 +93,13 @@ def run_trial(
             alpha=1.0,
             secure_mode=secure_mode,
             use_gpu_bitbuffer=device.type == "cuda",
+            deterministic_secure_seed=deterministic_secure_seed,
         )
     else:
-        privacy_engine = PrivacyEngine(secure_mode=secure_mode)
+        privacy_engine = make_default_privacy_engine(
+            secure_mode=secure_mode,
+            deterministic_secure_seed=deterministic_secure_seed,
+        )
 
     model, optimizer, train_loader = privacy_engine.make_private(
         module=model,
@@ -189,7 +197,8 @@ def main() -> None:
     subset_size = 1024  
     test_subset_size = 512
     epochs = 2
-    device = get_device(force_cpu=False)
+    deterministic_secure_seed = 1234
+    device = get_device(force_cpu=True)
 
     scenarios = [
         ("default/secure", False, True),
@@ -215,6 +224,7 @@ def main() -> None:
             subset_size=subset_size,
             test_subset_size=test_subset_size,
             epochs=epochs,
+            deterministic_secure_seed=deterministic_secure_seed,
         )
         print(format_row(result))
         print(format_breakdown(result))
