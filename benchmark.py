@@ -1,9 +1,9 @@
 import time
 
-from snapToGrid_cy import sample_snapped_point, sample_snapped_points_affine_gamma
+from sampling.snapToGrid_cy import sample_snapped_point, sample_snapped_points_affine_gamma
 import numpy as np
 import torchcsprng as csprng
-from BitStream_cy import BitBuffer
+from sampling.BitStream_cy import BitBuffer
 import torch
 
 
