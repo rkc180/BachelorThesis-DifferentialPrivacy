@@ -75,6 +75,7 @@ def run_trial(
     test_subset_size: int,
     epochs: int,
     deterministic_secure_seed: int | None = None,
+    snapped_parallel_workers: int | None = None,
 ) -> dict[str, float | str]:
     torch.manual_seed(0)
     clear_bit_buffer_cache()
@@ -94,6 +95,7 @@ def run_trial(
             secure_mode=secure_mode,
             use_gpu_bitbuffer=device.type == "cuda",
             deterministic_secure_seed=deterministic_secure_seed,
+            cpu_parallel_workers=snapped_parallel_workers,
         )
     else:
         privacy_engine = make_default_privacy_engine(
@@ -198,16 +200,17 @@ def main() -> None:
     test_subset_size = 512
     epochs = 2
     deterministic_secure_seed = 1234
+    snapped_parallel_workers = 8
     
     scenarios = [
         ("default/secure/cpu", False, True, False),
-        ("snapped/secure/cpu", True, True, False),
+        (f"snapped/secure/cpu/x{snapped_parallel_workers}", True, True, False),
     ]
 
     if torch.cuda.is_available():
         scenarios.extend([
             ("default/secure/gpu", False, True, True),
-            ("snapped/secure/gpu", True, True, True),
+            (f"snapped/secure/gpu/x{snapped_parallel_workers}", True, True, True),
         ])
 
     print(
@@ -235,6 +238,7 @@ def main() -> None:
             test_subset_size=test_subset_size,
             epochs=epochs,
             deterministic_secure_seed=deterministic_secure_seed,
+            snapped_parallel_workers=snapped_parallel_workers,
         )
         print(format_row(result))
         print(format_breakdown(result))
