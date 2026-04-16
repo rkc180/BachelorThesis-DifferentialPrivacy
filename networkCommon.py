@@ -126,12 +126,16 @@ def run_private_training(
             images = images.to(device).requires_grad_(True)
             labels = labels.to(device)
 
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
             step_start = time.perf_counter()
             optimizer.zero_grad()
             logits = model(images)
             loss = criterion(logits, labels)
             loss.backward()
             optimizer.step()
+            if device.type == "cuda":
+                torch.cuda.synchronize(device)
             step_times.append(time.perf_counter() - step_start)
 
             global_step += 1
