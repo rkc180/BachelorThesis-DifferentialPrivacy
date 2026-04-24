@@ -1,6 +1,6 @@
 
 import torchcsprng as csprng
-from BitStream import GPUBitBuffer
+from BitStream import BitBuffer
 from knuthYao import build_probability_matrix, knuth_yao_redraw
 from collections import Counter
 import numpy as np
@@ -8,7 +8,7 @@ import numpy as np
 N = 100
 
 gen = csprng.create_random_device_generator("/dev/random")
-bitbuf = GPUBitBuffer(gen, words_per_batch=1 << 16)
+bitbuf = BitBuffer(gen, words_per_batch=1 << 16)
  
 outcomes = ["-t", -1, 0, 1, "+t"]
 probabilities = [0.05, 0.25, 0.4, 0.25, 0.05]

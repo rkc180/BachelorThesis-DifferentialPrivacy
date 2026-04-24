@@ -3,7 +3,7 @@ from libc.math cimport fabs
 cimport cython
 import numpy as np
 cimport numpy as cnp
-from sampling.BitStream_cy cimport BitBuffer
+from cy.BitStream cimport BitBuffer
 
 cdef int knuth_yao_redraw(BitBuffer bitbuf, int8_t[:, :] probability_matrix):
     cdef:

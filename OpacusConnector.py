@@ -9,8 +9,8 @@ import torch
 import torchcsprng as csprng
 from opacus import PrivacyEngine
 from opacus.optimizers import DPOptimizer, get_optimizer_class
-from sampling.BitStream_cy import BitBuffer
-from sampling.snapToGrid_cy import fill_snapped_points_affine_gamma
+from cy.BitStream import BitBuffer
+from cy.snapToGrid import fill_snapped_points_affine_gamma
 
 _BIT_BUFFER_CACHE: dict[tuple[int, bool, int], object] = {}
 _SNAPPED_OPTIMIZER_CLASS_CACHE: dict[type, type] = {}

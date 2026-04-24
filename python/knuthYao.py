@@ -1,11 +1,11 @@
 import torchcsprng as csprng
-from BitStream import GPUBitBuffer
+from BitStream import BitBuffer
 import numpy as np
 import networkx as nx
 import matplotlib.pyplot as plt
 
 # gen = csprng.create_random_device_generator("/dev/random")
-# bitbuf = GPUBitBuffer(gen, words_per_batch=1 << 16)
+# bitbuf = BitBuffer(gen, words_per_batch=1 << 16)
 
 def knuth_yao_redraw(bitbuf, probability_matrix):
     rows, cols = probability_matrix.shape

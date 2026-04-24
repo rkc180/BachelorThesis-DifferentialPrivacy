@@ -2,8 +2,8 @@ import time
 
 import numpy as np
 import math
-from knuthYao_cy import cached_build_probability_matrix, knuth_yao_redraw
-from buildDiscreteGaussian_cy import cached_build_discrete_gaussian_symmetrical
+from python.knuthYao import build_probability_matrix, knuth_yao_redraw
+from python.buildDiscreteGaussian import build_discrete_gaussian_symmetrical
 
 def _sample_snapped_point_core(fx, alpha, gamma, sigma, bitbuf):
     m = math.floor(fx / alpha - gamma + 0.5)
@@ -23,7 +23,7 @@ def _sample_snapped_point_core(fx, alpha, gamma, sigma, bitbuf):
         # Build appropriate distribution slice
         startTime = time.perf_counter()
         if direction == "both" and start_k == 0:
-            outcomes, probabilities, k_max = cached_build_discrete_gaussian_symmetrical(
+            outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
                 r=r,
                 start_k=start_k,
                 direction=direction,
@@ -31,7 +31,7 @@ def _sample_snapped_point_core(fx, alpha, gamma, sigma, bitbuf):
                 mass_threshold=0.95
             )
         else:
-            outcomes, probabilities, k_max = cached_build_discrete_gaussian_symmetrical(
+            outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
                 r=r,
                 start_k=start_k,
                 direction=direction,
@@ -41,7 +41,7 @@ def _sample_snapped_point_core(fx, alpha, gamma, sigma, bitbuf):
         buildTime += time.perf_counter() - startTime
 
         startTime = time.perf_counter()
-        P = cached_build_probability_matrix(probabilities, max_bits=64, distribution_scale=distribution_scale, r=r, mass_threshold=mass_threshold, start_k=start_k, direction=direction)
+        P = build_probability_matrix(probabilities, max_bits=64)
         buildMatrixTime += time.perf_counter() - startTime
 
         startTime = time.perf_counter()

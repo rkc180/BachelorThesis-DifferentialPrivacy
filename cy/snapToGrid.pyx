@@ -2,16 +2,16 @@ import numpy as np
 cimport numpy as cnp
 from libc.math cimport floor, INFINITY
 from libc.stdint cimport int8_t
-from sampling.BitStream_cy cimport BitBuffer
+from cy.BitStream cimport BitBuffer
 
-from sampling.knuthYao_cy cimport knuth_yao_redraw
-from sampling.buildDiscreteGaussian_cy cimport (
+from cy.knuthYao cimport knuth_yao_redraw
+from cy.buildDiscreteGaussian cimport (
     DIR_BOTH,
     DIR_NEG,
     DIR_POS,
     _build_discrete_gaussian_symmetrical
 )
-from sampling.knuthYao_cy cimport _build_probability_matrix_from_view
+from cy.knuthYao cimport _build_probability_matrix_from_view
 
 cdef int R_GRID = 1024 # Amount of bins for prob distributions based on r (only in symmetric case)
 cdef double DEFAULT_MASS_THRESHOLD = 0.99

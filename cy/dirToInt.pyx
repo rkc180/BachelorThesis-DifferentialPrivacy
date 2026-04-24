@@ -1,4 +1,4 @@
-from sampling.buildDiscreteGaussian_cy cimport (
+from cy.buildDiscreteGaussian cimport (
     DIR_BOTH,
     DIR_NEG,
     DIR_POS

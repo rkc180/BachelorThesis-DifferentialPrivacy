@@ -4,9 +4,9 @@ import numpy as np
 import torch
 import torchcsprng as csprng
 
-from BitStream_cy import BitBuffer
-from buildDiscreteGaussian_cy import build_discrete_gaussian_symmetrical
-from knuthYao_cy import build_probability_matrix, knuth_yao_draw
+from cy.BitStream import BitBuffer
+from cy.buildDiscreteGaussian import build_discrete_gaussian_symmetrical
+from cy.snapToGrid import fill_snapped_points_affine_gamma
 
 
 def _format_outcome(value):
@@ -28,18 +28,15 @@ def _run_simulation(
     words_per_batch,
     use_gpu,
 ):
+    if max_bits != 64:
+        raise ValueError("bulk snapped sampling currently uses a fixed 64-bit probability matrix")
+
     outcomes, probabilities, last_k = build_discrete_gaussian_symmetrical(
         r=r,
         mass_threshold=mass_threshold,
         start_k=0,
         direction="both",
         distribution_scale=sigma,
-    )
-
-    probability_matrix = build_probability_matrix(
-        probabilities,
-        max_bits=max_bits,
-        validate=True,
     )
 
     generator = csprng.create_random_device_generator("/dev/random")
@@ -50,10 +47,45 @@ def _run_simulation(
         track_timings=True,
     )
 
+    alpha = sigma
+    noise_std = 1.0
+    m = np.floor(r + 0.5)
+    fx_values = np.full(num_simulations, r * alpha, dtype=np.float64)
+    snapped_out = np.empty(num_simulations, dtype=np.float64)
+
+    fill_snapped_points_affine_gamma(
+        fx_values,
+        snapped_out,
+        alpha=alpha,
+        sigma=noise_std,
+        bitbuf=bitbuf,
+        gamma_a=0.0,
+        gamma_b=0.0,
+        start_index=0,
+        symmetric=True,
+    )
+
+    # Bulk sampling produces snapped values so we convert back to k value.
+    sampled_ks = np.rint(snapped_out / alpha - m)
+    finite_outcomes = {
+        int(outcome): idx
+        for idx, outcome in enumerate(outcomes)
+        if np.isfinite(outcome)
+    }
+    neg_tail_idx = next((idx for idx, outcome in enumerate(outcomes) if np.isneginf(outcome)), None)
+    pos_tail_idx = next((idx for idx, outcome in enumerate(outcomes) if np.isposinf(outcome)), None)
+
     counts = {idx: 0 for idx in range(len(outcomes))}
-    for _ in range(num_simulations):
-        sample_idx = knuth_yao_draw(bitbuf, probability_matrix)
-        counts[sample_idx] += 1
+    for sampled_k in sampled_ks.astype(np.int64, copy=False):
+        idx = finite_outcomes.get(int(sampled_k))
+        if idx is not None:
+            counts[idx] += 1
+        elif sampled_k < 0 and neg_tail_idx is not None:
+            counts[neg_tail_idx] += 1
+        elif sampled_k > 0 and pos_tail_idx is not None:
+            counts[pos_tail_idx] += 1
+        else:
+            raise RuntimeError(f"Sample {sampled_k} did not fit the probability table")
 
     observed = np.array(
         [counts[idx] / num_simulations for idx in range(len(outcomes))],

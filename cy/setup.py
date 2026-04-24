@@ -16,9 +16,9 @@ extensions = [
 ]
 
 setup(
-    name="sampling",
-    packages=["sampling"],
-    package_dir={"sampling": "."},
+    name="cy",
+    packages=["cy"],
+    package_dir={"cy": "."},
     ext_modules=cythonize(extensions, 
                           build_dir="build",
                           compiler_directives={
