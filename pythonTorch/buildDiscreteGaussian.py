@@ -97,8 +97,9 @@ def expand_one_sided(scale, r, start_k, direction, mass_threshold):
     inv_tail_mass = 1.0 / tail_mass
     while cum_prob < mass_threshold:
         # p = p_k_fast_inlined(scale, r, sign * k)
-        a = (k - r + 0.5) * scale
-        b = (k - r - 0.5) * scale
+        sign_k = sign * k
+        a = (sign_k - r + 0.5) * scale
+        b = (sign_k - r - 0.5) * scale
         p = 0.5 * ((math.erf(a * INV_SQRT2)) - (math.erf(b * INV_SQRT2)))
         # if p > 0.0:
         p_cond = p * inv_tail_mass # tail_mass # Conditional probability given that we are in the tail

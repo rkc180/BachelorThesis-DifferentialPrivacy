@@ -1,6 +1,8 @@
-from pythonTorch.buildDiscreteGaussian import build_discrete_gaussian_symmetrical, DIRECTION_BOTH, DIRECTION_NEG, DIRECTION_POS, INF
-from pythonTorch.knuthYao import get_rows_by_col, knuth_yao_redraw_fast_inlined
+from buildDiscreteGaussian import build_discrete_gaussian_symmetrical, DIRECTION_BOTH, DIRECTION_NEG, DIRECTION_POS, INF
+from knuthYao import get_rows_by_col, knuth_yao_redraw_fast_inlined
+from BitBuffer import UnpackedBitBuffer
 import math
+import torchcsprng as csprng
 import numpy as np
 import time
 
@@ -91,7 +93,7 @@ def finish_snapped_point_from_tail(m, gamma, alpha, r, distribution_scale, mass_
         k = k_max + 1
 
 
-def finish_snapped_point_from_tail(m, gamma, alpha, r, distribution_scale, mass_threshold, start_direction, start_k, bitbuf, timings=None):
+def finish_snapped_point_from_tail_old(m, gamma, alpha, r, distribution_scale, mass_threshold, start_direction, start_k, bitbuf, timings=None):
     while True:
         _inc_timing(timings, "tail_iterations")
         tail_outcomes, tail_probs, tail_k_max = get_tail_sampling_table(
@@ -141,7 +143,7 @@ def sample_snapped_point_core(fx, alpha, inv_alpha, gamma, distribution_scale, m
 
     return finish_snapped_point_from_tail(m=m, gamma=gamma, alpha=alpha, r=r, distribution_scale=distribution_scale, mass_threshold=mass_threshold, start_direction=direction, start_k=k_max + 1, bitbuf=bitbuf)
 
-def sample_snapped_point_core(fx, alpha, inv_alpha, gamma, distribution_scale, mass_threshold, bitbuf, timings=None):
+def sample_snapped_point_core_old(fx, alpha, inv_alpha, gamma, distribution_scale, mass_threshold, bitbuf, timings=None):
     start_time = time.perf_counter()
     scaled_fx = fx * inv_alpha - gamma
     m = math.floor(scaled_fx + 0.5)
@@ -205,11 +207,11 @@ def sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf, gamma_a=
 
 
 
-def sample_snapped_points_affine_gamma_vectorized(fx_values, alpha, sigma, bitbuf, gamma_a=0.0, gamma_b=0.0, start_index=0, mass_threshold=0.99):
+def sample_snapped_points_affine_gamma_vectorized(fx_values, snapped_out: np.ndarray, alpha, sigma, bitbuf, gamma_a=0.0, gamma_b=0.0, start_index=0, mass_threshold=0.99):
     fx_values = np.asarray(fx_values, dtype=np.float64)
     n = fx_values.shape[0]
 
-    snapped = np.empty(n, dtype=np.float64)
+    # snapped = np.empty(n, dtype=np.float64)
 
     distribution_scale = alpha / sigma
     inv_alpha = 1.0 / alpha
@@ -224,6 +226,7 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, alpha, sigma, bitbu
     m_view = memoryview(m_values)
     r_view = memoryview(r_values)
     gamma_view = memoryview(gammas)
+    snapped_view = memoryview(snapped)
 
     # Now loop over the points, but we have precomputed all the r values and m values and gammas
     for i in range(n):
@@ -236,11 +239,11 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, alpha, sigma, bitbu
         sampled_k = outcomes[idx]
 
         if sampled_k != math.inf and sampled_k != -math.inf:
-            snapped[i] = (m + sampled_k + gamma) * alpha
+            snapped_view[i] = (m + sampled_k + gamma) * alpha
         else:
             direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
 
-            snapped[i] = finish_snapped_point_from_tail(
+            snapped_view[i] = finish_snapped_point_from_tail(
                 m=m,
                 gamma=gamma,
                 alpha=alpha,
@@ -252,5 +255,63 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, alpha, sigma, bitbu
                 bitbuf=bitbuf,
             )
 
-    return snapped
+    return snapped_view
 
+
+
+
+
+
+
+
+
+
+
+def test_sample_snapped_points_speed():
+    N = 10_000  # outer repetitions
+    n = 256   # number of fx values per call
+
+    alpha = 2.0
+    sigma = 2.0
+    gamma_a = 92379847
+    gamma_b = 93847872
+    start_index = 0
+    mass_threshold = 0.99
+
+    fx_values = np.random.randn(n).astype(np.float64)
+    seed = 42
+
+    generator_A = csprng.create_mt19937_generator(seed)
+    bitbuf_A = UnpackedBitBuffer(generator_A, 1<<20)  # replace with however you construct this 
+
+    generator_B = csprng.create_mt19937_generator(seed)
+    bitbuf_B = UnpackedBitBuffer(generator_B, 1<<20)  # replace with however you construct this
+
+    time_original = 0
+    time_vectorized = 0
+
+    # warmup
+    sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf_A, gamma_a, gamma_b, start_index, mass_threshold)
+    sample_snapped_points_affine_gamma_vectorized(fx_values, alpha, sigma, bitbuf_B, gamma_a, gamma_b, start_index, mass_threshold)
+
+    for _ in range(N):
+        start = time.perf_counter()
+        r1 = sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf_A, gamma_a, gamma_b, start_index, mass_threshold)
+        time_original += time.perf_counter() - start
+
+        start = time.perf_counter()
+        r2 = sample_snapped_points_affine_gamma_vectorized(fx_values, alpha, sigma, bitbuf_B, gamma_a, gamma_b, start_index, mass_threshold)
+        time_vectorized += time.perf_counter() - start
+
+    # time_original /= N
+    # time_vectorized /= N
+    
+    print("Completed n = {} samples per call over N = {} calls.".format(n, N))
+    print(f"Time original:    {time_original:.6f} seconds")
+    print(f"Time vectorized:  {time_vectorized:.6f} seconds")
+    print(f"Speedup vectorized over original: {time_original / time_vectorized:.2f}x")
+
+
+
+if __name__ == "__main__":
+    test_sample_snapped_points_speed()
