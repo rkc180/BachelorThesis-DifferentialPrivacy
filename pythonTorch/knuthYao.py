@@ -75,6 +75,29 @@ def knuth_yao_redraw2(bit_buffer, probability_matrix: torch.tensor):
             d -= m
 
 
+def get_rows_by_col_no_cache(probabilities, max_bits=64, scale_bits=20, decimals=10):  
+    probs_np = np.asarray(probabilities, dtype=np.float64)
+
+    p = probs_np.copy()
+    rows_by_col = []
+
+    for _ in range(max_bits):
+        p *= 2.0
+        bits = p.astype(np.int8)
+        p -= bits
+
+        rows = tuple(np.flatnonzero(bits)[::-1].tolist())
+
+        rows_by_col.append(rows)
+        # rows_by_col.append((rows, len(rows))) # Store length together to avoid len() call later
+
+        # rows_by_col.append(memoryview(rows))
+        # or memoryview(rows), but tuple is often faster for tiny arrays
+
+    rows_by_col = tuple(rows_by_col)
+    return rows_by_col
+
+
 rows_by_col_cache = {}
 def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):  
     probs_np = np.asarray(probabilities, dtype=np.float64)
@@ -82,6 +105,7 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
     # Integer quantization of probabilities to avoid floating-point issues and improve caching
     # total = probs_np.sum()
     # probs_np = probs_np / total
+
     scale = 1 << scale_bits
     probs_int = np.rint(probs_np * scale).astype(np.int64)
     # diff = scale - probs_int.sum()
@@ -114,11 +138,10 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
         bits = p.astype(np.int8)
         p -= bits
 
-        # rows = np.flatnonzero(bits)[::-1].astype(np.int64)
         rows = tuple(np.flatnonzero(bits)[::-1].tolist())
 
-        # rows_by_col.append(tuple(rows.tolist()))
-        rows_by_col.append((rows, len(rows)))
+        rows_by_col.append(rows)
+        # rows_by_col.append((rows, len(rows))) # Store length together to avoid len() call later. Rememeber to change the redraw code to unpack this tuple if you do this optimization!
 
         # rows_by_col.append(memoryview(rows))
         # or memoryview(rows), but tuple is often faster for tiny arrays
@@ -128,23 +151,23 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
     return rows_by_col
 
 
-def knuth_yao_redraw_fast(bit_buffer, rows_by_col):
+def knuth_yao_redraw_fast(bit_buffer, rows_by_col): # Faster than redraw_fast_inlined if called only a few times
     next_bit = bit_buffer.next_bit
 
     while True:
         d = 0
 
-        for rows, m in rows_by_col:
+        for rows in rows_by_col:
             d = (d << 1) | next_bit()
 
-            # m = len(rows)
+            m = len(rows)
             if d < m:
                 return rows[d]
 
             d -= m
 
 
-def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col):
+def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col): # Faster than redraw_fast if called many times
     bits = bit_buffer.bits
     bit_idx = bit_buffer.bit_idx
     num_bits = bit_buffer.num_bits
@@ -153,7 +176,7 @@ def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col):
     while True:
         d = 0
 
-        for rows, m in rows_by_col: # Unpack rows and m together to avoid len(m) call
+        for rows in rows_by_col: 
             if bit_idx >= num_bits:
                 refill()
                 bits = bit_buffer.bits
@@ -165,7 +188,7 @@ def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col):
 
             d = (d << 1) | bit
 
-            # m = len(rows)
+            m = len(rows)
             if d < m:
                 bit_buffer.bit_idx = bit_idx
                 return rows[d]
@@ -358,3 +381,20 @@ if __name__ == "__main__":
     print(f"{'knuth_yao_redraw2':<36} {time_redraw2:>12.6f}s {time_redraw / time_redraw2:>20.2f}x")
     print(f"{'knuth_yao_redraw_fast':<36} {time_fast:>12.6f}s {time_redraw / time_fast:>20.2f}x")
     print(f"{'knuth_yao_redraw_fast_inlined':<36} {time_fast_inlined:>12.6f}s {time_redraw / time_fast_inlined:>20.2f}x")
+
+    rows_by_col_cache.clear()
+
+    start = time.perf_counter()
+    for _ in range(10000):
+        rows = get_rows_by_col(probs)
+    time_cached = time.perf_counter() - start
+
+    print(f"\nget_rows_by_col with caching time: {time_cached:.6f}s (should be very fast due to cache hits)")
+
+    start = time.perf_counter()
+    for _ in range(10000):
+        rows = get_rows_by_col_no_cache(probs)
+    time_no_cached = time.perf_counter() - start
+
+    print(f"get_rows_by_col without caching time: {time_no_cached:.6f}s (should be slower due to recomputation)")
+    print(f"Speedup of cached vs no cache: {time_no_cached / time_cached:.2f}x")

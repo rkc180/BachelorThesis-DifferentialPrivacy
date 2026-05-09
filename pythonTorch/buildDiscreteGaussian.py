@@ -1,27 +1,16 @@
-import torch
-from pythonTorch.cdfHelpers import p_k, tail_mass_pos, tail_mass_neg
+from cdfHelpers import p_k_fast_inlined, tail_mass_pos_fast_simple, tail_mass_neg_fast_simple
+import math
+import time
 
-def append_tail(outcomes, probabilities, scale, r, neg_k=-1, pos_k=-1):
-    if neg_k != -1:
-        outcomes = torch.cat([outcomes, torch.tensor([-torch.inf], dtype=torch.float64)])
-        probabilities = torch.cat([probabilities, torch.tensor([tail_mass_neg(scale, r, neg_k)], dtype=torch.float64)])
+DIRECTION_BOTH = 0
+DIRECTION_POS = 1
+DIRECTION_NEG = 2
+SQRT2 = math.sqrt(2.0)
+INV_SQRT2 = 1.0 / math.sqrt(2.0)
+INF = math.inf
 
-    if pos_k != -1:
-        outcomes = torch.cat([outcomes, torch.tensor([torch.inf], dtype=torch.float64)])
-        probabilities = torch.cat([probabilities, torch.tensor([tail_mass_pos(scale, r, pos_k)], dtype=torch.float64)])
-    return outcomes, probabilities
-
-def build_discrete_gaussian_symmetrical(
-    r=0.0,
-    mass_threshold=0.99,
-    start_k=0,
-    direction="both",
-    distribution_scale=0.0
-):
-    outcomes = torch.empty(0, dtype=torch.float64)
-    probs = torch.empty(0, dtype=torch.float64)
-
-    if direction == "both":
+def build_discrete_gaussian_symmetrical(r, mass_threshold=0.99, start_k=0, direction=DIRECTION_BOTH, distribution_scale=0.0):
+    if direction == DIRECTION_BOTH:
         outcomes, probs, last_k = expand_two_sided_symmetric(
             distribution_scale, r, mass_threshold
         )
@@ -32,83 +21,209 @@ def build_discrete_gaussian_symmetrical(
 
     return outcomes, probs, last_k
 
+def expand_two_sided_symmetric(scale, r, mass_threshold):
+    outcomes = []
+    probabilities = []
+
+    cum_prob = 0.0
+    k = 0 # Vi starter altid ved 0 og udvider så i begge retninger, make sure to explain why in report. = is the most likely with formel guarentee
+    while cum_prob < mass_threshold: # evt. som standard tilføj 5 elementer og så tjek mass_threshold og så evt. fortsæt så kan vi vectorize selve vectorize mange kald.
+        # p_pos = p_k_fast_inlined(scale, r, k)
+        # Compute p_pos inlined for speed
+        a = (k - r + 0.5) * scale
+        b = (k - r - 0.5) * scale
+        p_pos = 0.5 * ((math.erf(a * INV_SQRT2)) - (math.erf(b * INV_SQRT2)))
+
+        # if p_pos > 0.0:
+        outcomes.append(k)
+        probabilities.append(p_pos)
+        cum_prob += p_pos
+
+        if k != 0:
+            # if r==0: # Optimization: only valid when r == 0
+            #     p_neg = p_pos
+            # else:
+            #     p_neg = p_k(scale, r, -k)
+
+            # p_neg = p_k_fast_inlined(scale, r, -k)
+            # Compute p_neg inlined for speed
+            neg_k = -k
+            c = (neg_k - r + 0.5) * scale
+            d = (neg_k - r - 0.5) * scale
+            p_neg = 0.5 * ((math.erf(c * INV_SQRT2)) - (math.erf(d * INV_SQRT2)))
+
+            # if p_neg > 0:
+            outcomes.append(neg_k)
+            probabilities.append(p_neg)
+            cum_prob += p_neg
+
+        k += 1
+
+    last_k = k - 1
+
+    neg_tail = tail_mass_neg_fast_simple(scale, r, last_k)
+    pos_tail = tail_mass_pos_fast_simple(scale, r, last_k)
+
+    outcomes.append(-INF)
+    probabilities.append(neg_tail)
+
+    outcomes.append(INF)
+    probabilities.append(pos_tail)
+
+    # # Add tail
+    # outcomes, probabilities = append_tail(outcomes, probabilities, scale, r, k - 1, k - 1)
+
+    return outcomes, probabilities, last_k
+
+  
 def expand_one_sided(scale, r, start_k, direction, mass_threshold):
-    tail_mass = 0.0
-    sign = 0
-    outcomes = torch.empty(0, dtype=torch.float64)
-    probabilities = torch.empty(0, dtype=torch.float64)
+    if direction == DIRECTION_POS:
+        tail_mass = tail_mass_pos_fast_simple(scale, r, start_k - 1) # Evt. inline disse for speed
+        sign = 1
+        tail_outcome = INF
+    else:
+        tail_mass = tail_mass_neg_fast_simple(scale, r, start_k - 1)
+        sign = -1
+        tail_outcome = -INF
+        
+    # if tail_mass < 0:
+    #     raise RuntimeError(f"Tail mass is negative: {tail_mass:.6f}")
+
+    outcomes = []
+    probabilities = []
+
     cum_prob = 0.0
     k = start_k
-    p = 0.0
-    p_cond = 0.0
-    remaining = 0.0
-
-    if direction == "pos":
-        tail_mass = tail_mass_pos(scale, r, start_k - 1)
-        sign = 1
-    else:
-        tail_mass = tail_mass_neg(scale, r, start_k - 1)
-        sign = -1
-
-    if tail_mass < 0:
-        raise RuntimeError(f"Tail mass is negative: {tail_mass:.6f}")
-
+    inv_tail_mass = 1.0 / tail_mass
     while cum_prob < mass_threshold:
-        p = p_k(scale, r, sign * k)
+        # p = p_k_fast_inlined(scale, r, sign * k)
+        a = (k - r + 0.5) * scale
+        b = (k - r - 0.5) * scale
+        p = 0.5 * ((math.erf(a * INV_SQRT2)) - (math.erf(b * INV_SQRT2)))
+        # if p > 0.0:
+        p_cond = p * inv_tail_mass # tail_mass # Conditional probability given that we are in the tail
+        outcomes.append(sign * k)
+        probabilities.append(p_cond)
+        cum_prob += p_cond
 
-        if p > 0:
-            p_cond = p / tail_mass
-            outcomes = torch.cat([outcomes, torch.tensor([sign * k], dtype=torch.float64)])
-            probabilities = torch.cat([probabilities, torch.tensor([p_cond], dtype=torch.float64)])
+        k += 1
+
+    remaining = 1.0 - cum_prob
+    # if remaining < 0:
+        # remaining = 0.0
+
+    outcomes.append(tail_outcome)
+    probabilities.append(remaining)
+
+    return outcomes, probabilities, k - 1
+
+def expand_two_sided_symmetric_noOPT(scale, r, mass_threshold):
+    outcomes = []
+    probabilities = []
+
+    # Local bindings are slightly faster inside loops
+    # p_k = p_k_fast_inlined
+    # outcome_append = outcomes.append
+    # probs_append = probabilities.append
+
+    cum_prob = 0.0
+    k = 0 # Vi starter altid ved 0 og udvider så i begge retninger, make sure to explain why in report. = is the most likely with formel guarentee
+    while cum_prob < mass_threshold: # evt. som standard tilføj 5 elementer og så tjek mass_threshold og så evt. fortsæt så kan vi vectorize selve vectorize mange kald.
+        p_pos = p_k_fast_inlined(scale, r, k)
+
+        # if p_pos > 0.0:
+        outcomes.append(k)
+        probabilities.append(p_pos)
+        cum_prob += p_pos
+
+        if k != 0:
+            # if r==0: # Optimization: only valid when r == 0
+            #     p_neg = p_pos
+            # else:
+            #     p_neg = p_k(scale, r, -k)
+
+            p_neg = p_k_fast_inlined(scale, r, -k)
+
+            # if p_neg > 0:
+            outcomes.append(-k)
+            probabilities.append(p_neg)
+            cum_prob += p_neg
+
+        k += 1
+
+    last_k = k - 1
+
+    # Add tails
+    neg_tail = tail_mass_neg_fast_simple(scale, r, last_k)
+    pos_tail = tail_mass_pos_fast_simple(scale, r, last_k)
+
+    outcomes.append(-INF)
+    probabilities.append(neg_tail)
+
+    outcomes.append(INF)
+    probabilities.append(pos_tail)
+
+    # # Add tail
+    # outcomes, probabilities = append_tail(outcomes, probabilities, scale, r, k - 1, k - 1)
+
+    return outcomes, probabilities, last_k
+
+def expand_one_sided_noOPT(scale, r, start_k, direction, mass_threshold):
+    # tail_mass = 0.0
+    # sign = 0
+    # cum_prob = 0.0
+    # k = start_k
+    # p = 0.0
+    # p_cond = 0.0
+    # remaining = 0.0
+
+    if direction == DIRECTION_POS:
+        tail_mass = tail_mass_pos_fast_simple(scale, r, start_k - 1)
+        sign = 1
+        tail_outcome = INF
+    else:
+        tail_mass = tail_mass_neg_fast_simple(scale, r, start_k - 1)
+        sign = -1
+        tail_outcome = -INF
+        
+    # if tail_mass < 0:
+    #     raise RuntimeError(f"Tail mass is negative: {tail_mass:.6f}")
+
+    outcomes = []
+    probabilities = []
+
+
+    cum_prob = 0.0
+    k = start_k
+    while cum_prob < mass_threshold:
+        p = p_k_fast_inlined(scale, r, sign * k)
+        if p > 0.0:
+            p_cond = p / tail_mass # tail_mass # Conditional probability given that we are in the tail
+            outcomes.append(sign * k)
+            probabilities.append(p_cond)
             cum_prob += p_cond
+
         k += 1
 
     remaining = 1.0 - cum_prob
     if remaining < 0:
         remaining = 0.0
 
-    if direction == "pos":
-        outcomes = torch.cat([outcomes, torch.tensor([torch.inf], dtype=torch.float64)])
-    else:
-        outcomes = torch.cat([outcomes, torch.tensor([-torch.inf], dtype=torch.float64)])
-
-    probabilities = torch.cat([probabilities, torch.tensor([remaining], dtype=torch.float64)])
+    outcomes.append(tail_outcome)
+    probabilities.append(remaining)
 
     return outcomes, probabilities, k - 1
 
 
-def expand_two_sided_symmetric(scale, r, mass_threshold):
-    outcomes = torch.empty(0, dtype=torch.float64)
-    probabilities = torch.empty(0, dtype=torch.float64)
-    cum_prob = 0.0
-    k = 0
-    p_pos = 0.0
-    p_neg = 0.0
-    # d = torch.tensor(torch.inf, dtype=torch.float64)
+# def append_tail(outcomes, probabilities, scale, r, neg_k=-1, pos_k=-1):
+#     if neg_k != -1:
+#         outcomes.append(-math.inf)
+#         probabilities.append(tail_mass_neg_fast_simple(scale, r, neg_k))
 
-    while cum_prob < mass_threshold:
-
-        p_pos = p_k(scale, r, k)
-
-        if p_pos > 0:
-            outcomes = torch.cat([outcomes, torch.tensor([k], dtype=torch.float64)])
-            probabilities = torch.cat([probabilities, torch.tensor([p_pos], dtype=torch.float64)])
-            cum_prob += p_pos
-
-        if k != 0:
-            p_neg = p_k(scale, r, -k)
-
-            if p_neg > 0:
-                outcomes = torch.cat([outcomes, torch.tensor([-k], dtype=torch.float64)])
-                probabilities = torch.cat([probabilities, torch.tensor([p_neg], dtype=torch.float64)])
-                cum_prob += p_neg
-
-        k += 1
-
-    outcomes, probabilities = append_tail(outcomes, probabilities, scale, r, k - 1, k - 1)
-
-    return outcomes, probabilities, k - 1
-
+#     if pos_k != -1:
+#         outcomes.append(math.inf)
+#         probabilities.append(tail_mass_pos_fast_simple(scale, r, pos_k))
+#     return outcomes, probabilities
 
 
 # torch.set_printoptions(sci_mode=False)
@@ -117,3 +232,102 @@ def expand_two_sided_symmetric(scale, r, mass_threshold):
 # print("Probabilities:", probs)
 # print("Sum of probabilities:", probs.sum().item())
 # print("Last k:", last_k)
+
+def test_one_sided_speed():
+    scale = 2.0
+    r = 0.256
+    start_k = 0
+    mass_threshold = 0.99
+    N = 10_000_000
+
+    # Warmup
+    expand_one_sided(scale, r, start_k, DIRECTION_POS, mass_threshold)
+    expand_one_sided(scale, r, start_k, DIRECTION_NEG, mass_threshold)
+    expand_one_sided_noOPT(scale, r, start_k, DIRECTION_POS, mass_threshold)
+    expand_one_sided_noOPT(scale, r, start_k, DIRECTION_NEG, mass_threshold)
+
+    # Correctness check
+    opt_pos = expand_one_sided(scale, r, start_k, DIRECTION_POS, mass_threshold)
+    old_pos = expand_one_sided_noOPT(scale, r, start_k, DIRECTION_POS, mass_threshold)
+    opt_neg = expand_one_sided(scale, r, start_k, DIRECTION_NEG, mass_threshold)
+    old_neg = expand_one_sided_noOPT(scale, r, start_k, DIRECTION_NEG, mass_threshold)
+
+    print("Same pos outcomes:", opt_pos[0] == old_pos[0])
+    print("Same neg outcomes:", opt_neg[0] == old_neg[0])
+
+    # Optimized positive
+    start = time.perf_counter()
+    for _ in range(N):
+        expand_one_sided(scale, r, start_k, DIRECTION_POS, mass_threshold)
+    time_pos = time.perf_counter() - start
+
+    # Non-optimized positive
+    start = time.perf_counter()
+    for _ in range(N): 
+        expand_one_sided_noOPT(scale, r, start_k, DIRECTION_POS, mass_threshold)
+    time_pos_noOPT = time.perf_counter() - start
+
+    # Optimized negative
+    start = time.perf_counter()
+    for _ in range(N):
+        expand_one_sided(scale, r, start_k, DIRECTION_NEG, mass_threshold)
+    time_neg = time.perf_counter() - start
+
+    # Non-optimized negative
+    start = time.perf_counter()
+    for _ in range(N):
+        expand_one_sided_noOPT(scale, r, start_k, DIRECTION_NEG, mass_threshold)
+    time_neg_noOPT = time.perf_counter() - start
+
+    print(f"{'Method':<32} {'Total time':>12} {'Avg time':>12}")
+    print("-" * 60)
+    print(f"{'one-sided positive OPT':<32} {time_pos:>12.6f}s {time_pos / N:>12.9f}s")
+    print(f"{'one-sided positive no OPT':<32} {time_pos_noOPT:>12.6f}s {time_pos_noOPT / N:>12.9f}s")
+    print(f"{'one-sided negative OPT':<32} {time_neg:>12.6f}s {time_neg / N:>12.9f}s")
+    print(f"{'one-sided negative no OPT':<32} {time_neg_noOPT:>12.6f}s {time_neg_noOPT / N:>12.9f}s")
+
+    print()
+    print("Speedup positive:", time_pos_noOPT / time_pos)
+    print("Speedup negative:", time_neg_noOPT / time_neg)
+
+def test_two_sided_speed():
+    scale = 2.0
+    r = 0.256
+    start_k = 0
+    mass_threshold = 0.99
+    N = 1_000_000
+
+    # Warmup
+    expand_two_sided_symmetric(scale, r, mass_threshold)
+    expand_two_sided_symmetric_noOPT(scale, r, mass_threshold)
+
+    # Correctness check
+    opt = expand_two_sided_symmetric(scale, r, mass_threshold)
+    old = expand_two_sided_symmetric_noOPT(scale, r, mass_threshold)
+
+    print("Same outcomes:", opt[0] == old[0])
+    print("Same probabilities:", opt[1] == old[1])
+
+    # Non-optimized
+    start = time.perf_counter()
+    for _ in range(N):
+        expand_two_sided_symmetric_noOPT(scale, r, mass_threshold)
+    time_noOPT = time.perf_counter() - start
+
+    # Optimized
+    start = time.perf_counter()
+    for _ in range(N):
+        expand_two_sided_symmetric(scale, r, mass_threshold)
+    time_opt = time.perf_counter() - start
+
+
+    print(f"{'Method':<32} {'Total time':>12} {'Avg time':>12}")
+    print("-" * 60)
+    print(f"{'two-sided symmetric OPT':<32} {time_opt:>12.6f}s {time_opt / N:>12.9f}s")
+    print(f"{'two-sided symmetric no OPT':<32} {time_noOPT:>12.6f}s {time_noOPT / N:>12.9f}s")
+
+    print("Speedup of two-sided symmetric OPT over no OPT:", time_noOPT / time_opt)
+
+if __name__ == "__main__":
+    # test_one_sided_speed()
+    test_two_sided_speed()
