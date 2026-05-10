@@ -106,31 +106,31 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
     # total = probs_np.sum()
     # probs_np = probs_np / total
 
-    scale = 1 << scale_bits
-    probs_int = np.rint(probs_np * scale).astype(np.int64)
-    # diff = scale - probs_int.sum()
-    # if len(probs_int) > 0:
-    #     probs_int[np.argmax(probs_int)] += diff
-    # Cache by values, so different tensors with the same probabilities will hit the cache
-    cache_key = (probs_int.tobytes())
+    # scale = 1 << scale_bits
+    # probs_int = np.rint(probs_np * scale).astype(np.int64)
+    # # diff = scale - probs_int.sum()
+    # # if len(probs_int) > 0:
+    # #     probs_int[np.argmax(probs_int)] += diff
+    # # Cache by values, so different tensors with the same probabilities will hit the cache
+    # cache_key = (probs_int.tobytes())
 
-    # # Rounding probabilities to a fixed number of decimals to mitigate floating-point precision issues in the cache key
-    # # Optional, but useful if sums are slightly off from 1.0
-    # # total = probs_np.sum()
-    # # probs_np = probs_np / total
-    # # Remove tiny floating-point differences
-    # probs_np = np.round(probs_np, decimals=decimals)
-    # # Minimum cache key if max_bits and decimals are fixed:
-    # cache_key = probs_np.tobytes()
+    # # # Rounding probabilities to a fixed number of decimals to mitigate floating-point precision issues in the cache key
+    # # # Optional, but useful if sums are slightly off from 1.0
+    # # # total = probs_np.sum()
+    # # # probs_np = probs_np / total
+    # # # Remove tiny floating-point differences
+    # # probs_np = np.round(probs_np, decimals=decimals)
+    # # # Minimum cache key if max_bits and decimals are fixed:
+    # # cache_key = probs_np.tobytes()
 
-    cached = rows_by_col_cache.get(cache_key)
-    if cached is not None:
-        # torch.set_printoptions(precision=12)
-        # print("Cache hit for probabilities:", probabilities)
-        return cached
+    # cached = rows_by_col_cache.get(cache_key)
+    # if cached is not None:
+    #     # torch.set_printoptions(precision=12)
+    #     # print("Cache hit for probabilities:", probabilities)
+    #     return cached
 
     # Cache miss so compute it and store in cache
-    p = probs_np.copy()
+    p = probs_np.copy() # Maybe change later
     rows_by_col = []
 
     for _ in range(max_bits):
@@ -147,7 +147,7 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
         # or memoryview(rows), but tuple is often faster for tiny arrays
 
     rows_by_col = tuple(rows_by_col)
-    rows_by_col_cache[cache_key] = rows_by_col
+    # rows_by_col_cache[cache_key] = rows_by_col
     return rows_by_col
 
 
