@@ -25,11 +25,9 @@ def get_symmetric_cache_key(r):
 
     return r_idx + R_GRID
 
-def get_tail_cache_key(r, start_k, direction):
-    return (get_symmetric_cache_key(r), start_k, direction)
 
-def get_symmetric_sampling_table(r, distribution_scale, mass_threshold):
-    cache_key = get_symmetric_cache_key(r)
+def get_symmetric_sampling_table(r, cache_key, distribution_scale, mass_threshold):
+    # cache_key = get_symmetric_cache_key(r)
     cached = symmetric_cache[cache_key]
     if cached is not None:
         return cached
@@ -50,7 +48,7 @@ def get_symmetric_sampling_table(r, distribution_scale, mass_threshold):
     return result
 
 def get_tail_sampling_table(r, start_k, direction, distribution_scale, mass_threshold):
-    cache_key = get_tail_cache_key(r, start_k, direction)
+    cache_key = (get_symmetric_cache_key(r), start_k, direction)
     cached = tail_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -100,7 +98,8 @@ def sample_snapped_point_core(fx, alpha, inv_alpha, gamma, distribution_scale, m
     m = math.floor(scaled_fx + 0.5)
     r = scaled_fx - m
 
-    outcomes, rows_by_col, k_max = get_symmetric_sampling_table(r=r, distribution_scale=distribution_scale, mass_threshold=mass_threshold)
+    cache_key = get_symmetric_cache_key(r)
+    outcomes, rows_by_col, k_max = get_symmetric_sampling_table(r=r, cache_key=cache_key, distribution_scale=distribution_scale, mass_threshold=mass_threshold)
     idx = knuth_yao_redraw_fast_inlined(bitbuf, rows_by_col)
     sampled_k = outcomes[idx]
 
@@ -139,7 +138,6 @@ def sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf, gamma_a=
 
     return snapped
 
-
 # Now in sampler class
 def sample_snapped_points_affine_gamma_vectorized(fx_values, snapped_out: np.ndarray, alpha, sigma, bitbuf, gamma_a=0.0, gamma_b=0.0, start_index=0, mass_threshold=0.99):
     fx_values = np.asarray(fx_values, dtype=np.float64)
@@ -168,7 +166,8 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, snapped_out: np.nda
         r = r_view[i]
         gamma = gamma_view[i]
 
-        outcomes, rows_by_col, k_max = get_symmetric_sampling_table(r=r, distribution_scale=distribution_scale, mass_threshold=mass_threshold)
+        cache_key = get_symmetric_cache_key(r)
+        outcomes, rows_by_col, k_max = get_symmetric_sampling_table(r=r, cache_key=cache_key, distribution_scale=distribution_scale, mass_threshold=mass_threshold)
         idx = knuth_yao_redraw_fast_inlined(bitbuf, rows_by_col)
         sampled_k = outcomes[idx]
 
@@ -243,15 +242,32 @@ class SnappedSampler:
             # outcomes, rows_by_col, k_max = get_symmetric_sampling_table(
             #     r=r, distribution_scale=self.distribution_scale, mass_threshold=self.mass_threshold
             # )
+
             # Avoid calling the cache key function
             cache_key = int(r * R_GRID_local + 0.5) + R_GRID_local
             if cache_key < 0: cache_key = 0
             elif cache_key > 2 * R_GRID_local: cache_key = 2 * R_GRID_local
             cached = symmetric_cache_local[cache_key]
-            if cached is None:
+            
+            if cached is None: # Cache miss, need to build the table
                 r_quantized = (cache_key - R_GRID_local) / R_GRID_local # Not needed but just to be clear about what r value corresponds to this cache key
-                cached = get_symmetric_sampling_table(r_quantized, self.distribution_scale, self.mass_threshold)
+                # cached = get_symmetric_sampling_table(r_quantized, cache_key, self.distribution_scale, self.mass_threshold)
 
+                # Cache miss, need to build the table
+                outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
+                    r=r_quantized,
+                    start_k=0,
+                    direction=DIRECTION_BOTH,
+                    distribution_scale=distribution_scale_local,
+                    mass_threshold=mass_threshold_local
+                )
+
+                P_matrix_nonzero = get_rows_by_col(probabilities)
+                cached = (outcomes, P_matrix_nonzero, k_max)
+                symmetric_cache_local[cache_key] = cached
+
+
+            # Now we can sample
             outcomes, rows_by_col, k_max = cached
             idx = knuth_yao_redraw_fast_inlined(bitbuf_local, rows_by_col)
             sampled_k = outcomes[idx]
@@ -303,13 +319,13 @@ def test_sample_snapped_points_speed():
     snappedSampler = SnappedSampler(n=n, alpha=alpha, sigma=sigma, bitbuf=bitbuf_B, mass_threshold=mass_threshold)
 
     # warmup
-    sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf_A, gamma_a, gamma_b, start_index, mass_threshold)
+    # sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf_A, gamma_a, gamma_b, start_index, mass_threshold)
     snappedSampler.sample(fx_values, gamma_a, gamma_b, start_index)
 
     for _ in range(N):
-        start = time.perf_counter()
-        r1 = sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf_A, gamma_a, gamma_b, start_index, mass_threshold)
-        time_original += time.perf_counter() - start
+        # start = time.perf_counter()
+        # r1 = sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf_A, gamma_a, gamma_b, start_index, mass_threshold)
+        # time_original += time.perf_counter() - start
 
         start = time.perf_counter()
         r2 = snappedSampler.sample(fx_values, gamma_a, gamma_b, start_index)
@@ -319,9 +335,9 @@ def test_sample_snapped_points_speed():
     # time_vectorized /= N
     
     print("Completed n = {} samples per call over N = {} calls.".format(n, N))
-    print(f"Time original:    {time_original:.6f} seconds")
+    # print(f"Time original:    {time_original:.6f} seconds")
     print(f"Time vectorized:  {time_vectorized:.6f} seconds")
-    print(f"Speedup vectorized over original: {time_original / time_vectorized:.2f}x")
+    # print(f"Speedup vectorized over original: {time_original / time_vectorized:.2f}x")
 
 
 
