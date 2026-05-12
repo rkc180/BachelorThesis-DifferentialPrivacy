@@ -3,26 +3,24 @@ from __future__ import annotations
 import types
 import statistics
 import time
-import warnings
 
 import torch
 from torch import nn
 
 from OpacusConnector import (
-    clear_bit_buffer_cache,
-    make_default_privacy_engine,
     make_snapped_privacy_engine,
 )
+from opacus import PrivacyEngine
 from networkCommon import build_model, evaluate, get_device, load_mnist
 
 
 class OptimizerStepProfiler:
     def __init__(self, optimizer) -> None:
         self.optimizer = optimizer
-        self.clip_times: list[float] = []
-        self.add_noise_times: list[float] = []
-        self.scale_times: list[float] = []
-        self.optimizer_step_times: list[float] = []
+        self.clip_times = []
+        self.add_noise_times = []
+        self.scale_times = []
+        self.optimizer_step_times = []
         self._install()
 
     def _time_call(self, name: str, original):
@@ -68,18 +66,14 @@ def run_trial(
     *,
     label: str,
     use_snapped: bool,
-    secure_mode: bool,
     device: torch.device,
     batch_size: int,
     subset_size: int,
     test_subset_size: int,
     epochs: int,
-    deterministic_secure_seed: int | None = None,
     snapped_parallel_workers: int | None = None,
     snapped_words_per_batch: int = 1 << 16,
 ) -> dict[str, float | str]:
-    torch.manual_seed(0)
-    clear_bit_buffer_cache()
     train_loader, test_loader = load_mnist(
         train_batch_size=batch_size,
         eval_batch_size=batch_size,
@@ -93,17 +87,12 @@ def run_trial(
     if use_snapped:
         privacy_engine = make_snapped_privacy_engine(
             alpha=1.0,
-            secure_mode=secure_mode,
             use_gpu_bitbuffer=device.type == "cuda",
-            deterministic_secure_seed=deterministic_secure_seed,
             cpu_parallel_workers=snapped_parallel_workers,
             words_per_batch=snapped_words_per_batch,
         )
     else:
-        privacy_engine = make_default_privacy_engine(
-            secure_mode=secure_mode,
-            deterministic_secure_seed=deterministic_secure_seed,
-        )
+        privacy_engine = PrivacyEngine(secure_mode=True)
 
     model, optimizer, train_loader = privacy_engine.make_private(
         module=model,
@@ -112,7 +101,7 @@ def run_trial(
         noise_multiplier=1.0,
         max_grad_norm=4.0,
         poisson_sampling=True,
-        grad_sample_mode="functorch",
+        grad_sample_mode="functorch"
     )
     step_profiler = OptimizerStepProfiler(optimizer)
 
@@ -231,8 +220,7 @@ def main() -> None:
     batch_size = 64
     subset_size = 1024  
     test_subset_size = 512
-    epochs = 2
-    deterministic_secure_seed = 1234
+    epochs = 3
     snapped_parallel_workers_options = [1, 2, 4, 6, 8]
     snapped_words_per_batch_options = [1 << 12, 1 << 14, 1 << 16]
     
@@ -240,15 +228,13 @@ def main() -> None:
         f"Benchmark, batch_size={batch_size}, "
         f"train_subset_size={subset_size}, test_subset_size={test_subset_size}, epochs={epochs}"
     )
-
+    # label, use_snapped, snapped_words_per_batch snapped_parallel_workers
     cpu_scenarios = [
-        ("default/secure", False, True, False, 1 << 16, 1),
+        ("default/secure", False, 1 << 16, 1),
         *[
             (
                 f"snapped/x{snapped_parallel_workers}/w{words_per_batch}",
                 True,
-                True,
-                False,
                 words_per_batch,
                 snapped_parallel_workers
             )
@@ -259,17 +245,15 @@ def main() -> None:
 
     print_section("CPU")
     cpu_results: list[dict[str, float | str]] = []
-    for label, use_snapped, secure_mode, use_gpu, snapped_words_per_batch, snapped_parallel_workers in cpu_scenarios:
+    for label, use_snapped, snapped_words_per_batch, snapped_parallel_workers in cpu_scenarios:
         result = run_trial(
             label=label,
             use_snapped=use_snapped,
-            secure_mode=secure_mode,
-            device=get_device(force_cpu=True),
+            device=get_device(use_cpu=True),
             batch_size=batch_size,
             subset_size=subset_size,
             test_subset_size=test_subset_size,
             epochs=epochs,
-            deterministic_secure_seed=deterministic_secure_seed,
             snapped_parallel_workers=snapped_parallel_workers,
             snapped_words_per_batch=snapped_words_per_batch,
         )
@@ -279,13 +263,12 @@ def main() -> None:
     summarize_best("CPU", cpu_results)
 
     if torch.cuda.is_available():
+        # label, use_snapped, snapped_words_per_batch, snapped_parallel_workers
         gpu_scenarios = [
-            ("default/secure", False, True, True, 1 << 16, 1),
+            ("default/secure", False, 1 << 16, 1),
             *[
                 (
                     f"snapped/x{snapped_parallel_workers}/w{words_per_batch}",
-                    True,
-                    True,
                     True,
                     words_per_batch,
                     snapped_parallel_workers
@@ -297,22 +280,16 @@ def main() -> None:
 
         print_section("CUDA")
         gpu_results: list[dict[str, float | str]] = []
-        for label, use_snapped, secure_mode, use_gpu, snapped_words_per_batch, snapped_parallel_workers in gpu_scenarios:
+        for label, use_snapped, snapped_words_per_batch, snapped_parallel_workers in gpu_scenarios:
             device = get_device()
-            if device.type != "cuda":
-                warnings.warn(
-                    f"GPU requested for scenario '{label}' but no CUDA device found. Running on CPU instead."
-                )
             result = run_trial(
                 label=label,
                 use_snapped=use_snapped,
-                secure_mode=secure_mode,
                 device=device,
                 batch_size=batch_size,
                 subset_size=subset_size,
                 test_subset_size=test_subset_size,
                 epochs=epochs,
-                deterministic_secure_seed=deterministic_secure_seed,
                 snapped_parallel_workers=snapped_parallel_workers,
                 snapped_words_per_batch=snapped_words_per_batch,
             )

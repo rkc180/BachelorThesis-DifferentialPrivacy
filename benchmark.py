@@ -22,7 +22,7 @@ sensitivity = 1
 sigma = (np.sqrt(2 * np.log(1.25 / delta)) * sensitivity) / epsilon
 
 scalar_gen = csprng.create_random_device_generator("/dev/random")
-scalar_bitbuf = BitBuffer(scalar_gen, words_per_batch=1 << 16, use_gpu=use_gpu, track_timings=True)
+scalar_bitbuf = BitBuffer(scalar_gen, words_per_batch=1 << 16, use_gpu=use_gpu)
 
 scalar_bitbuf.reset_stats()
 
@@ -40,7 +40,7 @@ for i in range(n):
 end_time_snapped = time.perf_counter()
 
 bulk_gen = csprng.create_random_device_generator("/dev/random")
-bulk_bitbuf = BitBuffer(bulk_gen, words_per_batch=1 << 16, use_gpu=use_gpu, track_timings=True)
+bulk_bitbuf = BitBuffer(bulk_gen, words_per_batch=1 << 16, use_gpu=use_gpu)
 bulk_bitbuf.reset_stats()
 
 start_time_bulk = time.perf_counter()
@@ -89,11 +89,7 @@ totalTimeBulk = end_time_bulk - start_time_bulk
 print("Snapped sampling (scalar loop):")
 print(f"Total time taken: {printFormattedSeconds(totalTimeSnapped)}")
 print(f"Bits used: {scalar_bitbuf.bits_used / n:.2f} bits/sample")
-print(f"Bit buffer refill time: {printFormattedSeconds(scalar_bitbuf.refill_time_seconds)}")
-print(f"Bit buffer refills: {scalar_bitbuf.refill_count}")
 print("===================================")
 print("Snapped sampling (bulk affine):")
 print(f"Total time taken: {printFormattedSeconds(totalTimeBulk)}")
 print(f"Bits used: {bulk_bitbuf.bits_used / n:.2f} bits/sample")
-print(f"Bit buffer refill time: {printFormattedSeconds(bulk_bitbuf.refill_time_seconds)}")
-print(f"Bit buffer refills: {bulk_bitbuf.refill_count}")

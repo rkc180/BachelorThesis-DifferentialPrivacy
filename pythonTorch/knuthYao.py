@@ -1,5 +1,5 @@
 import torch
-from BitBuffer import BitBuffer, UnpackedBitBuffer
+# from BitBuffer import BitBuffer, UnpackedBitBuffer
 import torchcsprng as csprng
 import time
 import numpy as np
@@ -138,7 +138,7 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
         bits = p.astype(np.int8)
         p -= bits
 
-        rows = tuple(np.flatnonzero(bits)[::-1].tolist())
+        rows = tuple(np.flatnonzero(bits)[::-1].tolist()) # Rækkerne i denne kolonne hvor bit er 1, i omvendt rækkefølge (så den største række kommer først)
 
         rows_by_col.append(rows)
         # rows_by_col.append((rows, len(rows))) # Store length together to avoid len() call later. Rememeber to change the redraw code to unpack this tuple if you do this optimization!
@@ -172,6 +172,9 @@ def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col): # Faster than redraw
     bit_idx = bit_buffer.bit_idx
     num_bits = bit_buffer.num_bits
     refill = bit_buffer._refill
+
+    # Evt træk 3 eller 4 bits ad gangen for at reducere overhead
+    # Evt brug original bit buffer herinde og test om det er hurtigere
 
     while True:
         d = 0
@@ -303,98 +306,98 @@ def benchmark_old_vs_new(probs_list, max_bits=64, scale_bits=20):
     print("Speedup old / new first pass:", time_old / time_new_first)
     print("Speedup old / new second pass:", time_old / time_new_second)
 
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
-    # probs_list = generate_mixed_probs(
-    # num_groups=10,
-    # variants_per_group=5,
-    # n=4,
-    # noise_scale=1e-10,
-    # seed=42
-    # )
+#     # probs_list = generate_mixed_probs(
+#     # num_groups=10,
+#     # variants_per_group=5,
+#     # n=4,
+#     # noise_scale=1e-10,
+#     # seed=42
+#     # )
 
-    # benchmark_old_vs_new(probs_list, max_bits=64, scale_bits=20)
+#     # benchmark_old_vs_new(probs_list, max_bits=64, scale_bits=20)
 
 
-    probs = torch.tensor([0.1, 0.2, 0.3, 0.4], dtype=torch.float64)
-    seed = 42
-    probability_matrix = build_probability_matrix(probs, max_bits=64)
+#     probs = torch.tensor([0.1, 0.2, 0.3, 0.4], dtype=torch.float64)
+#     seed = 42
+#     probability_matrix = build_probability_matrix(probs, max_bits=64)
 
-    optimized_rows_by_col = get_rows_by_col(probs)
+#     optimized_rows_by_col = get_rows_by_col(probs)
 
-    gen_a = csprng.create_mt19937_generator(seed)
-    gen_b = csprng.create_mt19937_generator(seed)
-    gen_c = csprng.create_mt19937_generator(seed)
-    gen_d = csprng.create_mt19937_generator(seed)
-    gen_e = csprng.create_mt19937_generator(seed)
+#     gen_a = csprng.create_mt19937_generator(seed)
+#     gen_b = csprng.create_mt19937_generator(seed)
+#     gen_c = csprng.create_mt19937_generator(seed)
+#     gen_d = csprng.create_mt19937_generator(seed)
+#     gen_e = csprng.create_mt19937_generator(seed)
 
-    buf_a = UnpackedBitBuffer(generator=gen_a, words_per_batch=1 << 10)
-    buf_b = UnpackedBitBuffer(generator=gen_b, words_per_batch=1 << 10)
-    buf_c = UnpackedBitBuffer(generator=gen_c, words_per_batch=1 << 10)
-    buf_d = UnpackedBitBuffer(generator=gen_d, words_per_batch=1 << 10)
-    buf_e = UnpackedBitBuffer(generator=gen_e, words_per_batch=1 << 10)
+#     buf_a = UnpackedBitBuffer(generator=gen_a, words_per_batch=1 << 10)
+#     buf_b = UnpackedBitBuffer(generator=gen_b, words_per_batch=1 << 10)
+#     buf_c = UnpackedBitBuffer(generator=gen_c, words_per_batch=1 << 10)
+#     buf_d = UnpackedBitBuffer(generator=gen_d, words_per_batch=1 << 10)
+#     buf_e = UnpackedBitBuffer(generator=gen_e, words_per_batch=1 << 10)
 
-    rows_by_col_cache.clear()
-    import time
-    n = 10_000
-    start = time.perf_counter()
-    for _ in range(n):
-        sample_redraw = knuth_yao_redraw(buf_a, probability_matrix)
-    time_redraw = time.perf_counter() - start
+#     rows_by_col_cache.clear()
+#     import time
+#     n = 10_000
+#     start = time.perf_counter()
+#     for _ in range(n):
+#         sample_redraw = knuth_yao_redraw(buf_a, probability_matrix)
+#     time_redraw = time.perf_counter() - start
     
-    start = time.perf_counter()
-    for _ in range(n):
-        sample_redraw1 = knuth_yao_redraw1(buf_b, probability_matrix)
-    time_redraw1 = time.perf_counter() - start
+#     start = time.perf_counter()
+#     for _ in range(n):
+#         sample_redraw1 = knuth_yao_redraw1(buf_b, probability_matrix)
+#     time_redraw1 = time.perf_counter() - start
 
-    start = time.perf_counter()
-    for _ in range(n):
-        sample_redraw2 = knuth_yao_redraw2(buf_c, probability_matrix)
-    time_redraw2 = time.perf_counter() - start
+#     start = time.perf_counter()
+#     for _ in range(n):
+#         sample_redraw2 = knuth_yao_redraw2(buf_c, probability_matrix)
+#     time_redraw2 = time.perf_counter() - start
 
-    start = time.perf_counter()
-    for _ in range(n):
-        sample_fast = knuth_yao_redraw_fast(buf_d, optimized_rows_by_col)
-    time_fast = time.perf_counter() - start
+#     start = time.perf_counter()
+#     for _ in range(n):
+#         sample_fast = knuth_yao_redraw_fast(buf_d, optimized_rows_by_col)
+#     time_fast = time.perf_counter() - start
 
-    start = time.perf_counter()
-    for _ in range(n):
-        sample_fast_inlined = knuth_yao_redraw_fast_inlined(buf_e, optimized_rows_by_col)
-    time_fast_inlined = time.perf_counter() - start
+#     start = time.perf_counter()
+#     for _ in range(n):
+#         sample_fast_inlined = knuth_yao_redraw_fast_inlined(buf_e, optimized_rows_by_col)
+#     time_fast_inlined = time.perf_counter() - start
 
-    # print(f"knuth_yao_redraw time: {time_redraw:.6f}s")
-    # print(f"knuth_yao_redraw1 time: {time_redraw1:.6f}s")
-    # print(f"knuth_yao_redraw2 time: {time_redraw2:.6f}s")
-    # print(f"knuth_yao_redraw_fast time: {time_fast:.6f}s")
-    # print(f"knuth_yao_redraw_fast_inlined time: {time_fast_inlined:.6f}s")
-    # print("Speedup is redraw1 over redraw:", time_redraw / time_redraw1)
-    # print("Speedup is redraw2 over redraw:", time_redraw / time_redraw2)
-    # print("Speedup is fast  over redraw:", time_redraw / time_fast)
-    # print("Speedup is fast_inlined  over redraw:", time_redraw / time_fast_inlined)
+#     # print(f"knuth_yao_redraw time: {time_redraw:.6f}s")
+#     # print(f"knuth_yao_redraw1 time: {time_redraw1:.6f}s")
+#     # print(f"knuth_yao_redraw2 time: {time_redraw2:.6f}s")
+#     # print(f"knuth_yao_redraw_fast time: {time_fast:.6f}s")
+#     # print(f"knuth_yao_redraw_fast_inlined time: {time_fast_inlined:.6f}s")
+#     # print("Speedup is redraw1 over redraw:", time_redraw / time_redraw1)
+#     # print("Speedup is redraw2 over redraw:", time_redraw / time_redraw2)
+#     # print("Speedup is fast  over redraw:", time_redraw / time_fast)
+#     # print("Speedup is fast_inlined  over redraw:", time_redraw / time_fast_inlined)
 
-    print("All methods produce the same sample:", sample_redraw == sample_redraw1 == sample_redraw2 == sample_fast == sample_fast_inlined)
+#     print("All methods produce the same sample:", sample_redraw == sample_redraw1 == sample_redraw2 == sample_fast == sample_fast_inlined)
 
-    print(f"{'Method':<36} {'Time':>12} {'Speedup vs redraw':>20}")
-    print("-" * 70)
-    print(f"{'knuth_yao_redraw':<36} {time_redraw:>12.6f}s {1.0:>20.2f}x")
-    print(f"{'knuth_yao_redraw1':<36} {time_redraw1:>12.6f}s {time_redraw / time_redraw1:>20.2f}x")
-    print(f"{'knuth_yao_redraw2':<36} {time_redraw2:>12.6f}s {time_redraw / time_redraw2:>20.2f}x")
-    print(f"{'knuth_yao_redraw_fast':<36} {time_fast:>12.6f}s {time_redraw / time_fast:>20.2f}x")
-    print(f"{'knuth_yao_redraw_fast_inlined':<36} {time_fast_inlined:>12.6f}s {time_redraw / time_fast_inlined:>20.2f}x")
+#     print(f"{'Method':<36} {'Time':>12} {'Speedup vs redraw':>20}")
+#     print("-" * 70)
+#     print(f"{'knuth_yao_redraw':<36} {time_redraw:>12.6f}s {1.0:>20.2f}x")
+#     print(f"{'knuth_yao_redraw1':<36} {time_redraw1:>12.6f}s {time_redraw / time_redraw1:>20.2f}x")
+#     print(f"{'knuth_yao_redraw2':<36} {time_redraw2:>12.6f}s {time_redraw / time_redraw2:>20.2f}x")
+#     print(f"{'knuth_yao_redraw_fast':<36} {time_fast:>12.6f}s {time_redraw / time_fast:>20.2f}x")
+#     print(f"{'knuth_yao_redraw_fast_inlined':<36} {time_fast_inlined:>12.6f}s {time_redraw / time_fast_inlined:>20.2f}x")
 
-    rows_by_col_cache.clear()
+#     rows_by_col_cache.clear()
 
-    start = time.perf_counter()
-    for _ in range(10000):
-        rows = get_rows_by_col(probs)
-    time_cached = time.perf_counter() - start
+#     start = time.perf_counter()
+#     for _ in range(10000):
+#         rows = get_rows_by_col(probs)
+#     time_cached = time.perf_counter() - start
 
-    print(f"\nget_rows_by_col with caching time: {time_cached:.6f}s (should be very fast due to cache hits)")
+#     print(f"\nget_rows_by_col with caching time: {time_cached:.6f}s (should be very fast due to cache hits)")
 
-    start = time.perf_counter()
-    for _ in range(10000):
-        rows = get_rows_by_col_no_cache(probs)
-    time_no_cached = time.perf_counter() - start
+#     start = time.perf_counter()
+#     for _ in range(10000):
+#         rows = get_rows_by_col_no_cache(probs)
+#     time_no_cached = time.perf_counter() - start
 
-    print(f"get_rows_by_col without caching time: {time_no_cached:.6f}s (should be slower due to recomputation)")
-    print(f"Speedup of cached vs no cache: {time_no_cached / time_cached:.2f}x")
+#     print(f"get_rows_by_col without caching time: {time_no_cached:.6f}s (should be slower due to recomputation)")
+#     print(f"Speedup of cached vs no cache: {time_no_cached / time_cached:.2f}x")

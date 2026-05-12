@@ -19,8 +19,8 @@ def build_model() -> nn.Module:
     )
 
 
-def get_device(force_cpu: bool = False) -> torch.device:
-    return torch.device("cpu") if force_cpu else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+def get_device(use_cpu: bool = False) -> torch.device:
+    return torch.device("cpu") if use_cpu else torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 def load_mnist(
@@ -29,17 +29,17 @@ def load_mnist(
     train_subset_size: int | None = None,
     test_subset_size: int | None = None,
 ):
-    data_root = Path(__file__).resolve().parent / "data"
+    data_root_path = Path(__file__).resolve().parent / "data"
     transform = transforms.ToTensor()
 
     train_dataset = datasets.MNIST(
-        root=data_root,
+        root=data_root_path,
         train=True,
         download=True,
         transform=transform,
     )
     test_dataset = datasets.MNIST(
-        root=data_root,
+        root=data_root_path,
         train=False,
         download=True,
         transform=transform,
@@ -69,15 +69,7 @@ def evaluate(model: nn.Module, data_loader: DataLoader, device: torch.device) ->
             total += labels.size(0)
             correct += (predictions == labels).sum().item()
 
-    return correct / total if total else 0.0
-
-
-def _mean(values: list[float]) -> float:
-    return statistics.fmean(values) if values else 0.0
-
-
-def _stdev(values: list[float]) -> float:
-    return statistics.stdev(values) if len(values) > 1 else 0.0
+    return correct / total if total else 0.0 # return the accuracy, or 0.0 if there are no samples since accuracy can be computed
 
 
 def run_private_training(

@@ -1,4 +1,4 @@
-from cdfHelpers import p_k_fast_inlined, tail_mass_pos_fast_simple, tail_mass_neg_fast_simple
+from pythonTorch.cdfHelpers import p_k_fast_inlined, tail_mass_pos_fast_simple, tail_mass_neg_fast_simple
 import math
 import time
 

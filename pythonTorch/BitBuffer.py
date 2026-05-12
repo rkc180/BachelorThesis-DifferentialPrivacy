@@ -12,6 +12,7 @@ class BitBuffer:
         self.use_gpu = use_gpu
         self.words_per_batch = words_per_batch
         self.trace = trace
+        self.device = "cuda" if use_gpu else "cpu"
 
         # Metrics
         self.bits_used = 0
@@ -127,11 +128,14 @@ class BitBuffer:
 
 
 class UnpackedBitBuffer:
-    def __init__(self, generator, words_per_batch=1 << 20):
+    def __init__(self, generator, words_per_batch=1 << 20, use_gpu=False):
         self.gen = generator
         self.words_per_batch = words_per_batch
         self.bit_idx = 0
         self.num_bits = 0
+        self.use_gpu = use_gpu
+        self.device = "cuda" if use_gpu else "cpu"
+        # print(f"Initialized UnpackedBitBuffer with use_gpu={self.use_gpu}, device={self.device}, words_per_batch={self.words_per_batch}")
 
         self._refill()
 
@@ -139,12 +143,12 @@ class UnpackedBitBuffer:
         words = torch.empty(
             self.words_per_batch,
             dtype=torch.int64,
-            device="cpu",
+            device=self.device,
         )
         words.random_(generator=self.gen)
 
-        # if self.use_gpu:
-        #     words = words.cpu()
+        if self.use_gpu:
+            words = words.cpu()
 
         # View as bytes, unpack to bits
         byte_array = words.numpy().view(np.uint8)
@@ -195,41 +199,65 @@ class ByteUnpackedBitBuffer:
         return bit
 
 if __name__ == "__main__":
-    gen = csprng.create_mt19937_generator(42)
-    
-    n_bits = 10_000_000
-    
+    gen1 = csprng.create_mt19937_generator(42)
+    gen2 = csprng.create_mt19937_generator(42)
+    gen3 = csprng.create_mt19937_generator(42)
+
+    refills = 100
+    n_bits = refills * (1 << 20) * 64
     # Benchmark UnpackedBitBuffer
-    buf_unpacked = UnpackedBitBuffer(generator=gen, words_per_batch=1 << 20)
+    buf_unpacked = UnpackedBitBuffer(generator=gen1, words_per_batch=1 << 20, use_gpu=False)
+    start = time.perf_counter()
+    for _ in range(refills):
+        buf_unpacked._refill() # Call refill directly to isolate the time taken by the unpacking process, since next_bit() includes some overhead from bit indexing and checking when to refill
+    unpacked_time = time.perf_counter() - start
+    
+    
+    # Benchmark ByteUnpackedBitBuffer
+    buf_byte = ByteUnpackedBitBuffer(generator=gen2, bytes_per_batch=1 << 20)
+    start = time.perf_counter()
+    for _ in range(refills):
+        buf_byte._refill() # Call refill directly to isolate the time taken by the unpacking process, since next_bit() includes some overhead from bit indexing and checking when to refill
+    byte_time = time.perf_counter() - start
+
+    
+    # Benchmark ByteUnpackedBitBuffer
+    buf_original = BitBuffer(generator=gen3, use_gpu=True, words_per_batch=1 << 20)
+    start = time.perf_counter()
+    for _ in range(refills):
+        buf_original._refill() # Call refill directly to isolate the time taken by the unpacking process, since next_bit() includes some overhead from bit indexing and checking when to refill
+    original_time = time.perf_counter() - start
+    
+    print(f"\n--- Performance Comparison (Using {refills:,} refills generated {n_bits:,} bits) ---")
+    print(f"  UnpackedBitBuffer:     {unpacked_time:.4f}s ({n_bits/unpacked_time/1e6:.2f}M bits/s) using device={buf_unpacked.device}")
+    print(f"  ByteUnpackedBitBuffer: {byte_time:.4f}s ({n_bits/byte_time/1e6:.2f}M bits/s) using device=cpu")
+    print(f"  Original BitBuffer:    {original_time:.4f}s ({n_bits/original_time/1e6:.2f}M bits/s) using device={buf_original.device}")
+    print(f"  Speedup: {unpacked_time/byte_time:.2f}x ({('faster' if byte_time < unpacked_time else 'slower')})")
+
+    
+    # Now for testing the next_bit() method in speed:
+
+    n_bits = 10_000_000
+    # Benchmark UnpackedBitBuffer next_bit()
     start = time.perf_counter()
     for _ in range(n_bits):
         buf_unpacked.next_bit()
     unpacked_time = time.perf_counter() - start
-    
-    # Reset generator for fair comparison
-    gen = csprng.create_mt19937_generator(42)
-    
-    # Benchmark ByteUnpackedBitBuffer
-    buf_byte = ByteUnpackedBitBuffer(generator=gen, bytes_per_batch=1 << 20)
+
+    # Benchmark ByteUnpackedBitBuffer next_bit()
     start = time.perf_counter()
     for _ in range(n_bits):
         buf_byte.next_bit()
     byte_time = time.perf_counter() - start
 
-    # Reset generator for fair comparison
-    gen = csprng.create_mt19937_generator(42)
-    
-    # Benchmark ByteUnpackedBitBuffer
-    buf_original = BitBuffer(generator=gen, words_per_batch=1 << 20)
+    # Benchmark Original BitBuffer next_bit()
     start = time.perf_counter()
     for _ in range(n_bits):
         buf_original.next_bit()
     original_time = time.perf_counter() - start
-    
-    print(f"\n--- Performance Comparison ({n_bits:,} bits) ---")
+    print(f"\n--- next_bit() Performance Comparison (Generating {n_bits:,} bits) ---")
     print(f"  UnpackedBitBuffer:     {unpacked_time:.4f}s ({n_bits/unpacked_time/1e6:.2f}M bits/s)")
     print(f"  ByteUnpackedBitBuffer: {byte_time:.4f}s ({n_bits/byte_time/1e6:.2f}M bits/s)")
     print(f"  Original BitBuffer:    {original_time:.4f}s ({n_bits/original_time/1e6:.2f}M bits/s)")
     print(f"  Speedup: {unpacked_time/byte_time:.2f}x ({('faster' if byte_time < unpacked_time else 'slower')})")
-
     
