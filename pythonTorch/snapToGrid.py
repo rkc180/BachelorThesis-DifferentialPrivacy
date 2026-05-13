@@ -10,14 +10,20 @@ import time
 # Constants from buildDiscreteGaussian.py
 
 
-R_GRID = 2048
+R_GRID = 1028
 symmetric_cache = [None] * (2 * R_GRID + 1)
 
 # symmetric_cache = {}
 tail_cache = {}
 
+def clear_sampling_caches():
+    symmetric_cache[:] = [None] * len(symmetric_cache)
+    tail_cache.clear()
+
+
+
 def get_symmetric_cache_key(r):
-    r_idx = int(r * R_GRID + 0.5)
+    r_idx = int(math.floor(r * R_GRID + 0.5))
 
     if r_idx < -R_GRID:
         r_idx = -R_GRID
@@ -25,6 +31,35 @@ def get_symmetric_cache_key(r):
         r_idx = R_GRID
 
     return r_idx + R_GRID
+
+
+
+
+def get_inward_quantized_r_and_key(fx, r):
+    """
+    Quantize r so that the effective input
+        f_tilde = f + alpha * (r_quantized - r)
+    moves toward zero, not away from zero.
+
+    If fx >= 0, choose r_quantized <= r.
+    If fx < 0, choose r_quantized >= r.
+    """
+    x = r * R_GRID
+
+    if fx >= 0:
+        r_idx = math.floor(x)
+    else:
+        r_idx = math.ceil(x)
+
+    if r_idx < -R_GRID:
+        r_idx = -R_GRID
+    elif r_idx > R_GRID:
+        r_idx = R_GRID
+
+    r_quantized = r_idx / R_GRID
+    cache_key = r_idx + R_GRID
+
+    return r_quantized, cache_key
 
 
 def get_symmetric_sampling_table(r, cache_key, distribution_scale, mass_threshold):
@@ -99,8 +134,13 @@ def sample_snapped_point_core(fx, alpha, inv_alpha, gamma, distribution_scale, m
     m = math.floor(scaled_fx + 0.5)
     r = scaled_fx - m
 
-    cache_key = get_symmetric_cache_key(r)
-    outcomes, rows_by_col, k_max = get_symmetric_sampling_table(r=r, cache_key=cache_key, distribution_scale=distribution_scale, mass_threshold=mass_threshold)
+    r_quantized, cache_key = get_inward_quantized_r_and_key(fx, r)
+    outcomes, rows_by_col, k_max = get_symmetric_sampling_table(
+        r=r_quantized,
+        cache_key=cache_key,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold
+    )
     idx = knuth_yao_redraw_fast_inlined(bitbuf, rows_by_col)
     sampled_k = outcomes[idx]
 
@@ -112,7 +152,17 @@ def sample_snapped_point_core(fx, alpha, inv_alpha, gamma, distribution_scale, m
     else:
         direction = DIRECTION_NEG
 
-    return finish_snapped_point_from_tail(m=m, gamma=gamma, alpha=alpha, r=r, distribution_scale=distribution_scale, mass_threshold=mass_threshold, start_direction=direction, start_k=k_max + 1, bitbuf=bitbuf)
+    return finish_snapped_point_from_tail(
+        m=m,
+        gamma=gamma,
+        alpha=alpha,
+        r=r_quantized,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+        start_direction=direction,
+        start_k=k_max + 1,
+        bitbuf=bitbuf
+    )
 
 
 def sample_snapped_points_affine_gamma(fx_values, alpha, sigma, bitbuf, gamma_a=0.0, gamma_b=0.0, start_index=0, mass_threshold=0.99):
@@ -167,8 +217,14 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, snapped_out: np.nda
         r = r_view[i]
         gamma = gamma_view[i]
 
-        cache_key = get_symmetric_cache_key(r)
-        outcomes, rows_by_col, k_max = get_symmetric_sampling_table(r=r, cache_key=cache_key, distribution_scale=distribution_scale, mass_threshold=mass_threshold)
+        fx = float(fx_values[i])
+        r_quantized, cache_key = get_inward_quantized_r_and_key(fx, r)
+        outcomes, rows_by_col, k_max = get_symmetric_sampling_table(
+            r=r_quantized,
+            cache_key=cache_key,
+            distribution_scale=distribution_scale,
+            mass_threshold=mass_threshold
+        )
         idx = knuth_yao_redraw_fast_inlined(bitbuf, rows_by_col)
         sampled_k = outcomes[idx]
 
@@ -181,7 +237,7 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, snapped_out: np.nda
                 m=m,
                 gamma=gamma,
                 alpha=alpha,
-                r=r,
+                r=r_quantized,
                 distribution_scale=distribution_scale,
                 mass_threshold=mass_threshold,
                 start_direction=direction,
@@ -251,9 +307,26 @@ class SnappedSampler:
             if cache_key < 0: cache_key = 0
             elif cache_key > 2 * R_GRID_local: cache_key = 2 * R_GRID_local
             cached = symmetric_cache_local[cache_key]
+
+            # If cached is None, we need to build the table and populate the cache
+            fx = fx_values[i]
+            x = r * R_GRID_local
+            if fx >= 0:
+                r_idx = math.floor(x)
+            else:
+                r_idx = math.ceil(x)
+
+            if r_idx < -R_GRID_local:
+                r_idx = -R_GRID_local
+            elif r_idx > R_GRID_local:
+                r_idx = R_GRID_local
+
+            cache_key = int(r_idx + R_GRID_local)
+            r_quantized = r_idx / R_GRID_local
+            cached = symmetric_cache_local[cache_key]
             
             if cached is None: # Cache miss, need to build the table
-                r_quantized = (cache_key - R_GRID_local) / R_GRID_local # Not needed but just to be clear about what r value corresponds to this cache key
+                # r_quantized = (cache_key - R_GRID_local) / R_GRID_local # Not needed but just to be clear about what r value corresponds to this cache key
                 # cached = get_symmetric_sampling_table(r_quantized, cache_key, self.distribution_scale, self.mass_threshold)
 
                 # Cache miss, need to build the table
@@ -280,7 +353,7 @@ class SnappedSampler:
             else:
                 direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
                 snapped_view[i] = finish_snapped_point_from_tail(
-                    m=m, gamma=gamma, alpha=alpha_local, r=r,
+                    m=m, gamma=gamma, alpha=alpha_local, r=r_quantized,
                     distribution_scale=distribution_scale_local,
                     mass_threshold=mass_threshold_local,
                     start_direction=direction,
@@ -305,10 +378,14 @@ class SnappedSampler:
 
         # Compute cache keys, reusing scaled_fx as temp buffer
         np.multiply(self.r_values, R_GRID, out=self.scaled_fx)
-        np.add(self.scaled_fx, 0.5, out=self.scaled_fx)
-        self.cache_keys[:] = self.scaled_fx
+        positive_mask = fx_values >= 0
+        # For positive fx: floor(r * R_GRID)
+        # For negative fx: ceil(r * R_GRID)
+        self.cache_keys[positive_mask] = np.floor(self.scaled_fx[positive_mask]).astype(np.int64)
+        self.cache_keys[~positive_mask] = np.ceil(self.scaled_fx[~positive_mask]).astype(np.int64)
+
+        np.clip(self.cache_keys, -R_GRID, R_GRID, out=self.cache_keys)
         np.add(self.cache_keys, R_GRID, out=self.cache_keys)
-        np.clip(self.cache_keys, 0, 2 * R_GRID, out=self.cache_keys)
 
         alpha_local = self.alpha
         bitbuf_local = bitbuffer
@@ -320,7 +397,6 @@ class SnappedSampler:
         sorted_indices = np.argsort(self.cache_keys, kind='stable')
 
         m_view = memoryview(self.m_values)
-        r_view = memoryview(self.r_values)
         gamma_view = memoryview(self.gammas)
         snapped_view = memoryview(self.snapped_out)
         cache_keys_view = memoryview(self.cache_keys)
@@ -337,11 +413,13 @@ class SnappedSampler:
 
             if key != current_key:
                 current_key = key
+                r_quantized = (key - R_GRID) / R_GRID
                 cached = symmetric_cache_local[key]
                 if cached is None:
-                    r_quantized = (key - R_GRID) / R_GRID
                     outcomes_new, probabilities, k_max_new = build_discrete_gaussian_symmetrical(
-                        r=r_quantized, start_k=0, direction=DIRECTION_BOTH,
+                        r=r_quantized,
+                        start_k=0,
+                        direction=DIRECTION_BOTH,
                         distribution_scale=distribution_scale_local,
                         mass_threshold=mass_threshold_local
                     )
@@ -359,7 +437,7 @@ class SnappedSampler:
             else:
                 direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
                 snapped_view[i] = finish_snapped_point_from_tail(
-                    m=m, gamma=gamma, alpha=alpha_local, r=r_view[i],
+                    m=m, gamma=gamma, alpha=alpha_local, r=(r_quantized),
                     distribution_scale=distribution_scale_local,
                     mass_threshold=mass_threshold_local,
                     start_direction=direction,

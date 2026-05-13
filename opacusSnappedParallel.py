@@ -1,20 +1,3 @@
-# from opacusSnappedNoise import SnappedNoiseParams
-# from pythonTorch.snapToGrid import SnappedSampler
-# from pythonTorch.BitBuffer import UnpackedBitBuffer
-# import numpy as np
-
-
-
-# def parallel_compute_snapped_points(sampler, generator, use_gpu_bitbuffer, fx_values, snapped_noise_params, start_index):
-#     # In a real implementation, this would involve splitting the work across multiple threads or processes.
-#     # For now, we'll just call the existing method to compute the noise sequentially.
-
-#     bit_buffer = UnpackedBitBuffer(generator, words_per_batch=snapped_noise_params.words_per_batch, use_gpu=use_gpu_bitbuffer) # Need to parallel so not to create all the time.
-
-#     # return sampler.sample(fx_values=fx_values, gamma_a=snapped_noise_params.gamma_a, gamma_b=snapped_noise_params.gamma_b, start_index=start_index, bitbuffer=bit_buffer)
-#     return sampler.sample_batch_byR(fx_values=fx_values, gamma_a=snapped_noise_params.gamma_a, gamma_b=snapped_noise_params.gamma_b, start_index=start_index, bitbuffer=bit_buffer)
-
-
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
@@ -42,6 +25,17 @@ _WORKER_CACHE: dict[
     tuple[SnappedSampler, UnpackedBitBuffer],
 ] = {}
 
+def shutdown_cpu_pools():
+    for pool in _CPU_POOL_CACHE.values():
+        pool.shutdown(wait=True, cancel_futures=True)
+
+    _CPU_POOL_CACHE.clear()
+    _MAIN_CACHE.clear()
+    _WORKER_CACHE.clear()
+
+
+
+
 
 def _get_cpu_pool(worker_count: int) -> ProcessPoolExecutor:
     pool = _CPU_POOL_CACHE.get(worker_count)
@@ -51,54 +45,6 @@ def _get_cpu_pool(worker_count: int) -> ProcessPoolExecutor:
         _CPU_POOL_CACHE[worker_count] = pool
 
     return pool
-
-
-
-def _get_main_sampler_and_bitbuffer(
-    *,
-    generator,
-    use_gpu_bitbuffer: bool,
-    n: int,
-    alpha: float,
-    sigma: float,
-    mass_threshold: float,
-    words_per_batch: int,
-) -> tuple[SnappedSampler, UnpackedBitBuffer]:
-    key = (
-        id(generator) if generator is not None else 0,
-        use_gpu_bitbuffer,
-        words_per_batch,
-        n,
-        alpha,
-        sigma,
-        mass_threshold,
-    )
-
-
-    cached = _MAIN_CACHE.get(key)
-
-    if cached is not None:
-        return cached
-    
-    # print(f"_get_main_sampler_and_bitbuffer key: {key}")
-
-    bit_buffer = UnpackedBitBuffer(
-        generator,
-        words_per_batch=words_per_batch,
-        use_gpu=use_gpu_bitbuffer,
-    )
-
-    sampler = SnappedSampler(
-        n=n,
-        alpha=alpha,
-        sigma=sigma,
-        mass_threshold=mass_threshold,
-    )
-
-    cached = (sampler, bit_buffer)
-    _MAIN_CACHE[key] = cached
-
-    return cached
 
 
 def _get_worker_sampler_and_bitbuffer(
@@ -138,33 +84,6 @@ def _get_worker_sampler_and_bitbuffer(
 
     return cached
 
-
-def _compute_sequential(
-    *,
-    generator,
-    use_gpu_bitbuffer: bool,
-    fx_values: np.ndarray,
-    snapped_noise_params,
-    start_index: int,
-    sigma: float,
-) -> np.ndarray:
-    sampler, bit_buffer = _get_main_sampler_and_bitbuffer(
-        generator=generator,
-        use_gpu_bitbuffer=use_gpu_bitbuffer,
-        n=fx_values.shape[0],
-        alpha=snapped_noise_params.alpha,
-        sigma=sigma,
-        mass_threshold=snapped_noise_params.mass_threshold,
-        words_per_batch=snapped_noise_params.words_per_batch,
-    )
-
-    return sampler.sample_batch_byR(
-        fx_values=fx_values,
-        gamma_a=snapped_noise_params.gamma_a,
-        gamma_b=snapped_noise_params.gamma_b,
-        start_index=start_index,
-        bitbuffer=bit_buffer,
-    )
 
 
 def _sample_chunk(
@@ -250,6 +169,82 @@ def _compute_parallel(
 
     return snapped_out
 
+
+
+
+
+def _get_main_sampler_and_bitbuffer(
+    *,
+    generator,
+    use_gpu_bitbuffer: bool,
+    n: int,
+    alpha: float,
+    sigma: float,
+    mass_threshold: float,
+    words_per_batch: int,
+) -> tuple[SnappedSampler, UnpackedBitBuffer]:
+    key = (
+        id(generator) if generator is not None else 0,
+        use_gpu_bitbuffer,
+        words_per_batch,
+        n,
+        alpha,
+        sigma,
+        mass_threshold,
+    )
+
+
+    cached = _MAIN_CACHE.get(key)
+
+    if cached is not None:
+        return cached
+    
+    # print(f"_get_main_sampler_and_bitbuffer key: {key}")
+
+    bit_buffer = UnpackedBitBuffer(
+        generator,
+        words_per_batch=words_per_batch,
+        use_gpu=use_gpu_bitbuffer,
+    )
+
+    sampler = SnappedSampler(
+        n=n,
+        alpha=alpha,
+        sigma=sigma,
+        mass_threshold=mass_threshold,
+    )
+
+    cached = (sampler, bit_buffer)
+    _MAIN_CACHE[key] = cached
+
+    return cached
+
+def _compute_sequential(
+    *,
+    generator,
+    use_gpu_bitbuffer: bool,
+    fx_values: np.ndarray,
+    snapped_noise_params: SnappedNoiseParams,
+    start_index: int,
+    sigma: float,
+) -> np.ndarray:
+    sampler, bit_buffer = _get_main_sampler_and_bitbuffer(
+        generator=generator,
+        use_gpu_bitbuffer=use_gpu_bitbuffer,
+        n=fx_values.shape[0],
+        alpha=snapped_noise_params.alpha,
+        sigma=sigma,
+        mass_threshold=snapped_noise_params.mass_threshold,
+        words_per_batch=snapped_noise_params.words_per_batch,
+    )
+
+    return sampler.sample_batch_byR(
+        fx_values=fx_values,
+        gamma_a=snapped_noise_params.gamma_a,
+        gamma_b=snapped_noise_params.gamma_b,
+        start_index=start_index,
+        bitbuffer=bit_buffer,
+    )
 
 def parallel_compute_snapped_points(
     *,

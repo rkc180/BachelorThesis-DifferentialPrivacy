@@ -1,4 +1,7 @@
 import warnings
+
+from opacusSnappedParallel import shutdown_cpu_pools
+from pythonTorch.snapToGrid import clear_sampling_caches
 warnings.filterwarnings(
     "ignore",
     message="Full backward hook is firing when gradients are computed with respect to module outputs since no inputs require gradients.*",
@@ -380,6 +383,15 @@ def run_device(
     )
 
     for case in cases:
+        clear_sampling_caches()
+        shutdown_cpu_pools()
+
+        run_case(case, config)
+
+        # Cold turkey to make it fair. We have the overhead from this is building the cache inside each worker. Would be unfair to let later runs benefit from the cache built by earlier runs.
+        clear_sampling_caches()
+        shutdown_cpu_pools()
+
         result = run_case(case, config)
         results.append(result)
         print_result(result)
@@ -394,8 +406,8 @@ def main() -> None:
         batch_size=64,
         train_subset_size=1024,
         test_subset_size=512,
-        epochs=3,
-        noise_multiplier=1.0,
+        epochs=4,
+        noise_multiplier=1.0,  
         max_grad_norm=4.0,
         snapped_alpha=2.0,
         snapped_gamma_a=39727,
@@ -403,8 +415,8 @@ def main() -> None:
         snapped_mass_threshold=0.99,
     )
 
-    worker_options = [1, 2, 3, 4, 5, 6, 7, 8] # 1, 2, 3, 4, 5, 6, 7, 8,
-    words_per_batch_options = [1 << 14, 1 << 15, 1 << 16, 1 << 17,1 << 18, 1 << 19]
+    worker_options = [1, 2, 4, 5, 6, 7, 8] # 1, 2, 3, 4, 5, 6, 7, 8,
+    words_per_batch_options = [1 << 14, 1 << 15, 1 << 16, 1 << 17,1 << 18]
 
     print(
         f"Benchmark: batch_size={config.batch_size}, "
