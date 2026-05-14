@@ -1,7 +1,15 @@
 import warnings
 
-from opacusSnappedParallel import shutdown_cpu_pools
-from pythonTorch.snapToGrid import clear_sampling_caches
+# from opacusSnappedParallel import shutdown_cpu_pools
+# from pythonTorch.snapToGrid import clear_sampling_caches
+
+from opacusSnappedParallelPrebuiltCache import shutdown_cpu_pools
+from pythonNew.snapToGridPreBuiltCache import clear_sampling_caches
+
+
+from opacusCYTHON import shutdown_cpu_pools as shutdown_cython_cpu_pools
+from cyNew.snapToGrid import clear_sampling_caches as clear_cython_sampling
+
 warnings.filterwarnings(
     "ignore",
     message="Full backward hook is firing when gradients are computed with respect to module outputs since no inputs require gradients.*",
@@ -215,6 +223,11 @@ def run_case(case: BenchmarkCase, config: BenchmarkConfig) -> BenchmarkResult:
     total_s = time.perf_counter() - total_start
     test_accuracy = evaluate(model, test_loader, case.device)
 
+    print(f"\nDebug step times for {case.label}")
+    print([t * 1000 for t in step_times[:10]])
+    print("std all", std(step_times) * 1000)
+    print("std after first", std(step_times[1:]) * 1000)
+
     return BenchmarkResult(
         label=case.label,
 
@@ -383,14 +396,15 @@ def run_device(
     )
 
     for case in cases:
-        clear_sampling_caches()
-        shutdown_cpu_pools()
+        print(f"\nRunning case: {case.label}")
+        
+        # Reset python caches
+        # clear_sampling_caches()
+        # shutdown_cpu_pools()
 
-        run_case(case, config)
-
-        # Cold turkey to make it fair. We have the overhead from this is building the cache inside each worker. Would be unfair to let later runs benefit from the cache built by earlier runs.
-        clear_sampling_caches()
-        shutdown_cpu_pools()
+        # Reset cython caches
+        clear_cython_sampling()
+        shutdown_cython_cpu_pools()
 
         result = run_case(case, config)
         results.append(result)
@@ -404,19 +418,19 @@ def run_device(
 def main() -> None:
     config = BenchmarkConfig(
         batch_size=64,
-        train_subset_size=1024,
-        test_subset_size=512,
+        train_subset_size=1024*4,
+        test_subset_size=2*512,
         epochs=4,
         noise_multiplier=1.0,  
         max_grad_norm=4.0,
         snapped_alpha=2.0,
-        snapped_gamma_a=39727,
-        snapped_gamma_b=29469,
+        snapped_gamma_a=0.83,
+        snapped_gamma_b=0.03,
         snapped_mass_threshold=0.99,
     )
 
-    worker_options = [1, 2, 4, 5, 6, 7, 8] # 1, 2, 3, 4, 5, 6, 7, 8,
-    words_per_batch_options = [1 << 14, 1 << 15, 1 << 16, 1 << 17,1 << 18]
+    worker_options = [1, 2, 3, 8] # 1, 2, 3, 4, 5, 6, 7, 8,
+    words_per_batch_options = [1 << 17] # 1 << 14, 1 << 15, 1 << 16, 1 << 18
 
     print(
         f"Benchmark: batch_size={config.batch_size}, "

@@ -1,37 +1,22 @@
 from libc.stdint cimport uint64_t
 cimport numpy as cnp
-from posix.time cimport timespec, clock_gettime, CLOCK_MONOTONIC
 import torch
-
-
-cdef inline uint64_t monotonic_ns():
-    cdef timespec ts
-    clock_gettime(CLOCK_MONOTONIC, &ts)
-    return <uint64_t>ts.tv_sec * 1000000000 + <uint64_t>ts.tv_nsec
 
 cdef class BitBuffer:
     def __init__(
         self,
         generator,
         bint use_gpu=False,
-        Py_ssize_t words_per_batch=1 << 16,
-        bint track_timings=False
+        Py_ssize_t words_per_batch=1 << 16
     ):
         self.gen = generator
         self.use_gpu = use_gpu
-        self.track_timings = track_timings
         self.words_per_batch = words_per_batch
         self.bits_used = 0
-        self.refill_count = 0
-        self.refill_time_ns = 0
         self._refill()
 
     cdef void _refill(self):
         cdef object arr
-        cdef uint64_t t0 = 0
-
-        if self.track_timings:
-            t0 = monotonic_ns()
 
         if self.use_gpu:
             arr = torch.randint(
@@ -56,10 +41,6 @@ cdef class BitBuffer:
         self.cpu_words = arr.numpy()
         self.word_idx = 0
         self.bits_left = 0
-
-        if self.track_timings:
-            self.refill_time_ns += monotonic_ns() - t0
-            self.refill_count += 1
 
     cdef inline int next_bit(self):
         if self.bits_left == 0:
@@ -91,9 +72,3 @@ cdef class BitBuffer:
 
     cpdef void reset_stats(self):
         self.bits_used = 0
-        self.refill_count = 0
-        self.refill_time_ns = 0
-
-    @property
-    def refill_time_seconds(self):
-        return self.refill_time_ns / 1e9

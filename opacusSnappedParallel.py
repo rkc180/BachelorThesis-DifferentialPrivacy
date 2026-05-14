@@ -7,8 +7,8 @@ import numpy as np
 import torch
 import torchcsprng as csprng
 
-from pythonTorch.snapToGrid import SnappedSampler
-from pythonTorch.BitBuffer import UnpackedBitBuffer
+from pythonNew.snapToGrid import SnappedSampler
+from pythonNew.BitBuffer import UnpackedBitBuffer
 from opacusSnappedNoise import SnappedNoiseParams
 
 
@@ -56,8 +56,8 @@ def _get_worker_sampler_and_bitbuffer(
     mass_threshold: float,
     words_per_batch: int,
     use_gpu_bitbuffer: bool,
-) -> tuple[SnappedSampler, UnpackedBitBuffer]:
-    key = (worker_id, words_per_batch, use_gpu_bitbuffer, n, alpha, sigma, mass_threshold)
+) -> tuple[SnappedSampler, UnpackedBitBuffer]: 
+    key = (words_per_batch, use_gpu_bitbuffer, n, alpha, sigma, mass_threshold) # worker_id,
 
     cached = _WORKER_CACHE.get(key)
 

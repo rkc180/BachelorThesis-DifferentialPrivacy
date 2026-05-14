@@ -1,15 +1,12 @@
 from dataclasses import dataclass
-from opacusSnappedParallel import parallel_compute_snapped_points
-from pythonTorch.snapToGrid import SnappedSampler
+# from opacusSnappedParallel import parallel_compute_snapped_points 
+from opacusSnappedParallelPrebuiltCache import parallel_compute_snapped_points # Use pickle cache
+from opacusCYTHON import parallel_compute_snapped_points as parallel_compute_snapped_points_cython # Use Cython implementation without cache
 import numpy as np
 import torch
-import torchcsprng as csprng
 from opacus import PrivacyEngine
-from opacus.optimizers import DPOptimizer, get_optimizer_class
+from opacus.optimizers import DPOptimizer
 from opacus.optimizers.optimizer import _check_processed_flag, _mark_as_processed
-
-from torch import nn
-from torch.utils.data import DataLoader, TensorDataset
 
 @dataclass(slots=True)
 class SnappedNoiseParams:
@@ -40,12 +37,6 @@ class SnappedDPOptimizer(DPOptimizer):
         self.reference_buffer=None
         self.buffer_numel=0
         self.snapped_gamma_index = 0
-
-        # # Sampler is recreated only when sampler settings change.
-        # self.sampler = None
-        # self.sampler_key = None
-
-        # Bit buffer is handled inside the parallel_compute_snapped_points function
     
     def add_noise(self):
         processed_params = []
@@ -83,7 +74,7 @@ class SnappedDPOptimizer(DPOptimizer):
             offset += numel
 
         # Step 4: compute snapped noise for the entire buffer in parallel
-        snapped_np = parallel_compute_snapped_points(
+        snapped_np = parallel_compute_snapped_points_cython(
             generator=self.generator,
             use_gpu_bitbuffer=self.snapped_noise_params.use_gpu_bitbuffer,
             fx_values=self.reference_buffer,
@@ -186,42 +177,19 @@ def make_snapped_privacy_engine(
 
 
 if __name__ == "__main__":
-    print("This is a module containing the SnappedPrivacyEngine and SnappedDPOptimizer classes. It is not meant to be run directly.")
-    # model = nn.Linear(10, 2)
+    print("hi, run compareMethods.py to see benchmarks of the snapped mechanism in action!")
+    import numpy as np
+    from cyNew.buildDiscreteGaussian import build_discrete_gaussian_symmetrical as cy_build
+    from pythonNew.buildDiscreteGaussian import build_discrete_gaussian_symmetrical as py_build
+    from pythonNew.buildDiscreteGaussian import DIRECTION_BOTH, DIRECTION_POS, DIRECTION_NEG
 
-    # dataset = TensorDataset(
-    #     torch.randn(128, 10),
-    #     torch.randint(0, 2, (128,))
-    # )
+    for direction in [DIRECTION_BOTH, DIRECTION_POS, DIRECTION_NEG]:
+        for r in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+            py_o, py_p, py_k = py_build(r=r, start_k=1, direction=direction, distribution_scale=0.5, mass_threshold=0.99)
+            cy_o, cy_p, cy_k = cy_build(r=r, start_k=1, direction=direction, distribution_scale=0.5, mass_threshold=0.99)
 
-    # data_loader = DataLoader(dataset, batch_size=32)
+            print(direction, r, py_k == cy_k, np.array_equal(np.asarray(py_o), np.asarray(cy_o)), np.max(np.abs(np.asarray(py_p) - np.asarray(cy_p))))
 
-    # base_optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
-
-    # privacy_engine = SnappedPrivacyEngine(secure_mode=True)
-
-    # model, optimizer, private_data_loader = privacy_engine.make_private(
-    #     module=model,
-    #     optimizer=base_optimizer,
-    #     data_loader=data_loader,
-    #     noise_multiplier=1.0,
-    #     max_grad_norm=1.0,
-    # )
-    # print("Optimizer type:", type(optimizer))
-    # print("Is snapped optimizer:", isinstance(optimizer, SnappedDPOptimizer))
-
-    # criterion = nn.CrossEntropyLoss()
-
-    # for x, y in private_data_loader:
-    #     optimizer.zero_grad()
-
-    #     logits = model(x)
-    #     loss = criterion(logits, y)
-
-    #     loss.backward()
-    #     optimizer.step()
-
-    #     break
 
 
 
