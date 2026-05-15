@@ -17,6 +17,16 @@ def build_model() -> nn.Module:
         nn.ReLU(),
         nn.Linear(128, 10),
     )
+    # return nn.Sequential(
+    #     nn.Flatten(),
+    #     nn.Linear(28 * 28, 512),
+    #     nn.ReLU(),
+    #     nn.Linear(512, 256),
+    #     nn.ReLU(),
+    #     nn.Linear(256, 128),
+    #     nn.ReLU(),
+    #     nn.Linear(128, 10),
+    # )
 
 
 def get_device(use_cpu: bool = False) -> torch.device:

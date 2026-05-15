@@ -2,18 +2,30 @@ from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
 import os
+import shutil
 
 import numpy as np
 import torch
 import torchcsprng as csprng
 
-from pythonNew.snapToGridPreBuiltCache import SnappedSampler, load_or_build_symmetric_cache
+from pythonNew.snapToGridPreBuiltCache import (
+    SnappedSampler,
+    build_and_save_symmetric_cache,
+    build_and_save_tail_cache,
+    load_tail_cache,
+    load_symmetric_cache,
+)
+
 from pythonNew.BitBuffer import UnpackedBitBuffer
-from opacusSnappedNoise import SnappedNoiseParams
+# from opacusSnappedNoise import SnappedNoiseParams
+# from OpacusConnectNew import SnappedNoiseParams
 
 
 
-_CPU_POOL_CACHE: dict[int, ProcessPoolExecutor] = {}
+_CPU_POOL_CACHE: dict[
+    tuple[int, float, float],
+    ProcessPoolExecutor,
+] = {}
 
 SNAPPED_CACHE_DIR = ".snapped_sampler_cache"
 
@@ -36,18 +48,46 @@ def shutdown_cpu_pools():
     _MAIN_CACHE.clear()
     _WORKER_CACHE.clear()
 
+    shutil.rmtree(SNAPPED_CACHE_DIR, ignore_errors=True)
 
 
+def _init_worker_both_caches(distribution_scale: float, mass_threshold: float) -> None:
+    load_symmetric_cache(
+        cache_dir=SNAPPED_CACHE_DIR,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+    )
+    load_tail_cache(
+        cache_dir=SNAPPED_CACHE_DIR,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+        max_tail_layers=1,
+    )
 
 
-def _get_cpu_pool(worker_count: int) -> ProcessPoolExecutor:
-    pool = _CPU_POOL_CACHE.get(worker_count)
+def _get_cpu_pool(
+    worker_count: int,
+    distribution_scale: float,
+    mass_threshold: float,
+) -> ProcessPoolExecutor:
+    pool_key = (
+        worker_count,
+        float(distribution_scale),
+        float(mass_threshold),
+    )
+
+    pool = _CPU_POOL_CACHE.get(pool_key)
 
     if pool is None:
-        pool = ProcessPoolExecutor(max_workers=worker_count)
-        _CPU_POOL_CACHE[worker_count] = pool
+        pool = ProcessPoolExecutor(
+            max_workers=worker_count,
+            initializer=_init_worker_both_caches,
+            initargs=(float(distribution_scale), float(mass_threshold)),
+        )
+        _CPU_POOL_CACHE[pool_key] = pool
 
     return pool
+
 
 
 def _get_worker_sampler_and_bitbuffer(
@@ -103,12 +143,8 @@ def _sample_chunk(
     words_per_batch: int,
     use_gpu_bitbuffer: bool,
 ) -> tuple[int, np.ndarray]:
+    
 
-    load_or_build_symmetric_cache(
-        cache_dir=SNAPPED_CACHE_DIR,
-        distribution_scale=alpha / sigma,
-        mass_threshold=mass_threshold,
-    )
 
     sampler, bit_buffer = _get_worker_sampler_and_bitbuffer(
         worker_id=worker_id,
@@ -134,7 +170,7 @@ def _sample_chunk(
 def _compute_parallel(
     *,
     fx_values: np.ndarray,
-    snapped_noise_params: SnappedNoiseParams,
+    snapped_noise_params,
     start_index: int,
     sigma: float,
 ) -> np.ndarray:
@@ -144,13 +180,24 @@ def _compute_parallel(
 
     distribution_scale = snapped_noise_params.alpha / sigma
 
-    load_or_build_symmetric_cache(
+    build_and_save_symmetric_cache(
         cache_dir=SNAPPED_CACHE_DIR,
         distribution_scale=distribution_scale,
         mass_threshold=snapped_noise_params.mass_threshold,
     )
 
-    pool = _get_cpu_pool(worker_count)
+    build_and_save_tail_cache(
+        cache_dir=SNAPPED_CACHE_DIR,
+        distribution_scale=distribution_scale,
+        mass_threshold=snapped_noise_params.mass_threshold,
+        max_tail_layers=1,
+    )
+
+    pool = _get_cpu_pool(
+        worker_count=worker_count,
+        distribution_scale=distribution_scale,
+        mass_threshold=snapped_noise_params.mass_threshold,
+    )
     futures = []
 
     for worker_id in range(worker_count):
@@ -242,14 +289,24 @@ def _compute_sequential(
     generator,
     use_gpu_bitbuffer: bool,
     fx_values: np.ndarray,
-    snapped_noise_params: SnappedNoiseParams,
+    snapped_noise_params,
     start_index: int,
     sigma: float,
 ) -> np.ndarray:
-    load_or_build_symmetric_cache(
+    
+    distribution_scale = snapped_noise_params.alpha / sigma
+
+    build_and_save_symmetric_cache(
         cache_dir=SNAPPED_CACHE_DIR,
-        distribution_scale=snapped_noise_params.alpha / sigma,
+        distribution_scale=distribution_scale,
         mass_threshold=snapped_noise_params.mass_threshold,
+    )
+
+    build_and_save_tail_cache(
+        cache_dir=SNAPPED_CACHE_DIR,
+        distribution_scale=distribution_scale,
+        mass_threshold=snapped_noise_params.mass_threshold,
+        max_tail_layers=1,
     )
 
     sampler, bit_buffer = _get_main_sampler_and_bitbuffer(
@@ -275,7 +332,7 @@ def parallel_compute_snapped_points(
     generator,
     use_gpu_bitbuffer: bool,
     fx_values: np.ndarray,
-    snapped_noise_params: SnappedNoiseParams,
+    snapped_noise_params,
     start_index: int,
     sigma: float,
 ) -> np.ndarray:

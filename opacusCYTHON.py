@@ -6,7 +6,7 @@ import os
 import numpy as np
 import torchcsprng as csprng
 
-from opacusSnappedNoise import SnappedNoiseParams
+# from opacusSnappedNoise import SnappedNoiseParams
 
 from cyNew.snapToGrid import build_full_symmetric_cache, SnappedSamplerCython
 from cyNew.BitStream import BitBuffer
@@ -126,7 +126,7 @@ def _sample_chunk(
 def _compute_parallel(
     *,
     fx_values: np.ndarray,
-    snapped_noise_params: SnappedNoiseParams,
+    snapped_noise_params,
     start_index: int,
     sigma: float,
 ) -> np.ndarray:
@@ -233,7 +233,7 @@ def _compute_sequential(
     generator,
     use_gpu_bitbuffer: bool,
     fx_values: np.ndarray,
-    snapped_noise_params: SnappedNoiseParams,
+    snapped_noise_params,
     start_index: int,
     sigma: float,
 ) -> np.ndarray:
@@ -265,7 +265,7 @@ def parallel_compute_snapped_points(
     generator,
     use_gpu_bitbuffer: bool,
     fx_values: np.ndarray,
-    snapped_noise_params: SnappedNoiseParams,
+    snapped_noise_params,
     start_index: int,
     sigma: float,
 ) -> np.ndarray:

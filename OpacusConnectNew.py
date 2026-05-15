@@ -74,7 +74,7 @@ class SnappedDPOptimizer(DPOptimizer):
             offset += numel
 
         # Step 4: compute snapped noise for the entire buffer in parallel
-        snapped_np = parallel_compute_snapped_points_cython(
+        snapped_np = parallel_compute_snapped_points(
             generator=self.generator,
             use_gpu_bitbuffer=self.snapped_noise_params.use_gpu_bitbuffer,
             fx_values=self.reference_buffer,
@@ -178,17 +178,17 @@ def make_snapped_privacy_engine(
 
 if __name__ == "__main__":
     print("hi, run compareMethods.py to see benchmarks of the snapped mechanism in action!")
-    import numpy as np
-    from cyNew.buildDiscreteGaussian import build_discrete_gaussian_symmetrical as cy_build
-    from pythonNew.buildDiscreteGaussian import build_discrete_gaussian_symmetrical as py_build
-    from pythonNew.buildDiscreteGaussian import DIRECTION_BOTH, DIRECTION_POS, DIRECTION_NEG
+    # import numpy as np
+    # from cyNew.buildDiscreteGaussian import build_discrete_gaussian_symmetrical as cy_build
+    # from pythonNew.buildDiscreteGaussian import build_discrete_gaussian_symmetrical as py_build
+    # from pythonNew.buildDiscreteGaussian import DIRECTION_BOTH, DIRECTION_POS, DIRECTION_NEG
 
-    for direction in [DIRECTION_BOTH, DIRECTION_POS, DIRECTION_NEG]:
-        for r in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-            py_o, py_p, py_k = py_build(r=r, start_k=1, direction=direction, distribution_scale=0.5, mass_threshold=0.99)
-            cy_o, cy_p, cy_k = cy_build(r=r, start_k=1, direction=direction, distribution_scale=0.5, mass_threshold=0.99)
+    # for direction in [DIRECTION_BOTH, DIRECTION_POS, DIRECTION_NEG]:
+    #     for r in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+    #         py_o, py_p, py_k = py_build(r=r, start_k=1, direction=direction, distribution_scale=0.5, mass_threshold=0.99)
+    #         cy_o, cy_p, cy_k = cy_build(r=r, start_k=1, direction=direction, distribution_scale=0.5, mass_threshold=0.99)
 
-            print(direction, r, py_k == cy_k, np.array_equal(np.asarray(py_o), np.asarray(cy_o)), np.max(np.abs(np.asarray(py_p) - np.asarray(cy_p))))
+    #         print(direction, r, py_k == cy_k, np.array_equal(np.asarray(py_o), np.asarray(cy_o)), np.max(np.abs(np.asarray(py_p) - np.asarray(cy_p))))
 
 
 

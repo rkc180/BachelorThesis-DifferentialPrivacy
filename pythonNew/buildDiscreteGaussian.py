@@ -21,6 +21,68 @@ def build_discrete_gaussian_symmetrical(r, mass_threshold=0.99, start_k=0, direc
 
     return outcomes, probs, last_k
 
+
+def expand_two_sided_adaptive(scale, r, mass_threshold):
+    outcomes = []
+    probabilities = []
+
+    cum_prob = 0.0
+
+    # Always include k = 0 first.
+    # This is the center bucket and, for your setup, the natural starting point.
+    a = (0 - r + 0.5) * scale
+    b = (0 - r - 0.5) * scale
+    p0 = 0.5 * (math.erf(a / SQRT2) - math.erf(b / SQRT2))
+
+    outcomes.append(0)
+    probabilities.append(p0)
+    cum_prob += p0
+
+    next_pos_k = 1
+    next_neg_abs_k = 1
+
+    last_pos_k = 0
+    last_neg_k = 0
+
+    while cum_prob < mass_threshold:
+        # Candidate on the positive side: +next_pos_k
+        a = (next_pos_k - r + 0.5) * scale
+        b = (next_pos_k - r - 0.5) * scale
+        p_pos = 0.5 * (math.erf(a / SQRT2) - math.erf(b / SQRT2))
+
+        # Candidate on the negative side: -next_neg_abs_k
+        neg_k = -next_neg_abs_k
+        c = (neg_k - r + 0.5) * scale
+        d = (neg_k - r - 0.5) * scale
+        p_neg = 0.5 * (math.erf(c / SQRT2) - math.erf(d / SQRT2))
+
+        if p_pos >= p_neg:
+            outcomes.append(next_pos_k)
+            probabilities.append(p_pos)
+            cum_prob += p_pos
+
+            last_pos_k = next_pos_k
+            next_pos_k += 1
+
+        else:
+            outcomes.append(neg_k)
+            probabilities.append(p_neg)
+            cum_prob += p_neg
+
+            last_neg_k = next_neg_abs_k
+            next_neg_abs_k += 1
+
+    neg_tail = tail_mass_neg_fast_simple(scale, r, last_neg_k)
+    pos_tail = tail_mass_pos_fast_simple(scale, r, last_pos_k)
+
+    outcomes.append(-INF)
+    probabilities.append(neg_tail)
+
+    outcomes.append(INF)
+    probabilities.append(pos_tail)
+
+    return outcomes, probabilities, last_neg_k, last_pos_k
+
 def expand_two_sided_symmetric(scale, r, mass_threshold):
     outcomes = []
     probabilities = []

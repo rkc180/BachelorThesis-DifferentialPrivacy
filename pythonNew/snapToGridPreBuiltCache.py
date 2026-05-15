@@ -16,17 +16,20 @@ import time
 
 
 R_GRID = 1024
-symmetric_cache = [None] * (2 * R_GRID + 1)
-tail_cache = {}
 
+symmetric_cache = [None] * (2 * R_GRID + 1)
 _symmetric_cache_params = None
 
+tail_cache = {}
+_tail_cache_params = None
+
 def clear_sampling_caches():
-    global _symmetric_cache_params
+    global _symmetric_cache_params, _tail_cache_params
 
     symmetric_cache[:] = [None] * len(symmetric_cache)
     tail_cache.clear()
     _symmetric_cache_params = None
+    _tail_cache_params = None
 
 def get_symmetric_cache_file(cache_dir, distribution_scale, mass_threshold):
     cache_dir = Path(cache_dir)
@@ -37,6 +40,18 @@ def get_symmetric_cache_file(cache_dir, distribution_scale, mass_threshold):
         f"R{R_GRID}_"
         f"scale{float(distribution_scale):.17g}_"
         f"mass{float(mass_threshold):.17g}.pkl"
+    )
+
+def get_tail_cache_file(cache_dir, distribution_scale, mass_threshold, max_tail_layers):
+    cache_dir = Path(cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    return cache_dir / (
+        f"tail_cache_"
+        f"R{R_GRID}_"
+        f"scale{float(distribution_scale):.17g}_"
+        f"mass{float(mass_threshold):.17g}_"
+        f"layers{int(max_tail_layers)}.pkl"
     )
 
 
@@ -63,18 +78,14 @@ def build_full_symmetric_cache(distribution_scale, mass_threshold):
     return full_cache
 
 
-def load_or_build_symmetric_cache(cache_dir, distribution_scale, mass_threshold):
-    """
-    Windows/process-friendly cache.
 
-    Main process builds the cache once and saves it.
-    Worker processes load the saved cache instead of rebuilding tables.
-    """
+def build_and_save_symmetric_cache(cache_dir, distribution_scale, mass_threshold):
     global symmetric_cache, _symmetric_cache_params
 
     params = (float(distribution_scale), float(mass_threshold))
 
-    if _symmetric_cache_params == params and all(x is not None for x in symmetric_cache):
+    # If already loaded with the same parameters, no need to build or save
+    if _symmetric_cache_params == params:
         return
 
     path = get_symmetric_cache_file(
@@ -84,22 +95,7 @@ def load_or_build_symmetric_cache(cache_dir, distribution_scale, mass_threshold)
     )
 
     if path.exists():
-        with open(path, "rb") as f:
-            payload = pickle.load(f)
-
-        if payload["R_GRID"] != R_GRID:
-            raise RuntimeError(
-                f"Cache R_GRID mismatch. File has {payload['R_GRID']}, code has {R_GRID}."
-            )
-
-        if payload["distribution_scale"] != float(distribution_scale):
-            raise RuntimeError("Cache distribution_scale mismatch.")
-
-        if payload["mass_threshold"] != float(mass_threshold):
-            raise RuntimeError("Cache mass_threshold mismatch.")
-
-        symmetric_cache[:] = payload["symmetric_cache"]
-        _symmetric_cache_params = params
+        load_symmetric_cache(cache_dir, distribution_scale, mass_threshold)
         return
 
     built_cache = build_full_symmetric_cache(
@@ -114,15 +110,62 @@ def load_or_build_symmetric_cache(cache_dir, distribution_scale, mass_threshold)
         "symmetric_cache": built_cache,
     }
 
+    atomic_pickle_dump(payload, path)
+
+    symmetric_cache[:] = built_cache
+    _symmetric_cache_params = params
+
+
+
+
+def load_symmetric_cache(cache_dir, distribution_scale, mass_threshold):
+    global symmetric_cache, _symmetric_cache_params
+
+    params = (float(distribution_scale), float(mass_threshold))
+
+    path = get_symmetric_cache_file(
+        cache_dir=cache_dir,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+    )
+
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Symmetric cache file does not exist: {path}. "
+            "Build it in the main process before starting workers."
+        )
+
+    with open(path, "rb") as f:
+        payload = pickle.load(f)
+
+    if payload["R_GRID"] != R_GRID:
+        raise RuntimeError(
+            f"Cache R_GRID mismatch. File has {payload['R_GRID']}, code has {R_GRID}."
+        )
+
+    if payload["distribution_scale"] != float(distribution_scale):
+        raise RuntimeError("Cache distribution_scale mismatch.")
+
+    if payload["mass_threshold"] != float(mass_threshold):
+        raise RuntimeError("Cache mass_threshold mismatch.")
+
+    symmetric_cache[:] = payload["symmetric_cache"]
+    _symmetric_cache_params = params
+
+
+
+def atomic_pickle_dump(obj, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+
     fd, tmp_name = tempfile.mkstemp(
-        prefix=path.name,
+        prefix=path.name + ".",
         suffix=".tmp",
         dir=str(path.parent),
     )
 
     try:
         with os.fdopen(fd, "wb") as f:
-            pickle.dump(payload, f, protocol=pickle.HIGHEST_PROTOCOL)
+            pickle.dump(obj, f, protocol=pickle.HIGHEST_PROTOCOL)
 
         os.replace(tmp_name, path)
 
@@ -130,8 +173,152 @@ def load_or_build_symmetric_cache(cache_dir, distribution_scale, mass_threshold)
         if os.path.exists(tmp_name):
             os.remove(tmp_name)
 
-    symmetric_cache[:] = built_cache
-    _symmetric_cache_params = params
+
+
+
+def build_precomputed_tail_cache(distribution_scale, mass_threshold, max_tail_layers=1):
+    built_tail_cache = {}
+
+    for cache_key in range(2 * R_GRID + 1):
+        r_quantized = (cache_key - R_GRID) / R_GRID
+
+        symmetric_entry = symmetric_cache[cache_key]
+        # if symmetric_entry is None:
+        #     raise RuntimeError("Symmetric cache must be built before tail cache.")
+
+        _, _, symmetric_k_max = symmetric_entry
+
+        for direction in (DIRECTION_POS, DIRECTION_NEG):
+            start_k = symmetric_k_max + 1
+
+            for _ in range(max_tail_layers):
+                outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
+                    r=r_quantized,
+                    start_k=start_k,
+                    direction=direction,
+                    distribution_scale=distribution_scale,
+                    mass_threshold=mass_threshold,
+                )
+
+                rows_by_col = get_rows_by_col(probabilities)
+                built_tail_cache[(cache_key, start_k, direction)] = (
+                    outcomes,
+                    rows_by_col,
+                    k_max,
+                )
+
+                start_k = k_max + 1
+
+    return built_tail_cache
+
+
+def build_and_save_tail_cache(
+    cache_dir,
+    distribution_scale,
+    mass_threshold,
+    max_tail_layers=1,
+):
+    """
+    Build the tail cache in the main process and save it for workers.
+    """
+    global _tail_cache_params
+
+    max_tail_layers = int(max_tail_layers)
+    params = (
+        float(distribution_scale),
+        float(mass_threshold),
+        max_tail_layers,
+    )
+
+    # If already loaded with the same parameters, no need to build or save
+    if _tail_cache_params == params:
+        return
+
+    path = get_tail_cache_file(
+        cache_dir=cache_dir,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+        max_tail_layers=max_tail_layers,
+    )
+
+    if path.exists():
+        load_tail_cache(
+            cache_dir=cache_dir,
+            distribution_scale=distribution_scale,
+            mass_threshold=mass_threshold,
+            max_tail_layers=max_tail_layers,
+        )
+        return
+
+    built_cache = build_precomputed_tail_cache(
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+        max_tail_layers=max_tail_layers,
+    )
+
+    payload = {
+        "R_GRID": R_GRID,
+        "distribution_scale": params[0],
+        "mass_threshold": params[1],
+        "max_tail_layers": params[2],
+        "tail_cache": built_cache,
+    }
+
+    atomic_pickle_dump(payload, path)
+
+    tail_cache.clear()
+    tail_cache.update(built_cache)
+    _tail_cache_params = params
+
+
+def load_tail_cache(cache_dir, distribution_scale, mass_threshold, max_tail_layers=1):
+    """
+    Load an already-built tail cache in a worker process.
+    """
+    global _tail_cache_params
+
+    max_tail_layers = int(max_tail_layers)
+    params = (
+        float(distribution_scale),
+        float(mass_threshold),
+        max_tail_layers,
+    )
+
+    path = get_tail_cache_file(
+        cache_dir=cache_dir,
+        distribution_scale=distribution_scale,
+        mass_threshold=mass_threshold,
+        max_tail_layers=max_tail_layers,
+    )
+
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Tail cache file does not exist: {path}. "
+            "Build it in the main process before starting workers."
+        )
+
+    with open(path, "rb") as f:
+        payload = pickle.load(f)
+
+    if payload["R_GRID"] != R_GRID:
+        raise RuntimeError(
+            f"Tail cache R_GRID mismatch. File has {payload['R_GRID']}, code has {R_GRID}."
+        )
+
+    if payload["distribution_scale"] != float(distribution_scale):
+        raise RuntimeError("Tail cache distribution_scale mismatch.")
+
+    if payload["mass_threshold"] != float(mass_threshold):
+        raise RuntimeError("Tail cache mass_threshold mismatch.")
+
+    if payload["max_tail_layers"] != max_tail_layers:
+        raise RuntimeError("Tail cache max_tail_layers mismatch.")
+
+    tail_cache.clear()
+    tail_cache.update(payload["tail_cache"])
+    _tail_cache_params = params
+
+
 
 def get_symmetric_cache_key(r):
     r_idx = int(math.floor(r * R_GRID + 0.5))
@@ -184,14 +371,15 @@ def get_symmetric_sampling_table(r, cache_key, distribution_scale, mass_threshol
     )
 
 def get_tail_sampling_table(fx, r, start_k, direction, distribution_scale, mass_threshold):
-    cache_key = (get_inward_quantized_r_and_key(fx, r), start_k, direction)
-    cached = tail_cache.get(cache_key)
+    r_quantized, symmetric_cache_key = get_inward_quantized_r_and_key(fx, r)
+    tail_cache_key = (symmetric_cache_key, start_k, direction)
+    cached = tail_cache.get(tail_cache_key)
     if cached is not None:
         return cached
     
     # Cache miss, need to build the table
     outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
-        r=r,
+        r=r_quantized,
         start_k=start_k,
         direction=direction,
         distribution_scale=distribution_scale,
@@ -200,7 +388,7 @@ def get_tail_sampling_table(fx, r, start_k, direction, distribution_scale, mass_
 
     P_matrix_nonzero = get_rows_by_col(probabilities)
     result = (outcomes, P_matrix_nonzero, k_max)
-    tail_cache[cache_key] = result
+    tail_cache[tail_cache_key] = result
 
     return result
 
@@ -602,11 +790,11 @@ class SnappedSampler:
                 r_quantized = (key - R_GRID) / R_GRID
                 cached = symmetric_cache_local[key]
 
-                if cached is None:
-                    raise RuntimeError(
-                        f"Missing symmetric cache entry for key={key}. "
-                        "Call load_or_build_symmetric_cache(...) before sampling."
-                    )
+                # if cached is None:
+                #     raise RuntimeError(
+                #         f"Missing symmetric cache entry for key={key}. "
+                #         "Call load_or_build_symmetric_cache(...) before sampling."
+                #     )
 
                 outcomes, rows_by_col, k_max = cached
 
@@ -621,6 +809,95 @@ class SnappedSampler:
                 direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
                 snapped_view[i] = finish_snapped_point_from_tail(
                     fx_values_view[i], m=m, gamma=gamma, alpha=alpha_local, r=(r_quantized),
+                    distribution_scale=distribution_scale_local,
+                    mass_threshold=mass_threshold_local,
+                    start_direction=direction,
+                    start_k=k_max + 1,
+                    bitbuf=bitbuf_local,
+                )
+
+        return self.snapped_out
+    
+    def sample_prebuiltCache(self, fx_values, gamma_a=0.0, gamma_b=0.0, start_index=0, bitbuffer=None):
+        n = fx_values.shape[0]
+
+        # Write into pre-allocated arrays instead of creating new ones
+        np.add(start_index, np.arange(n, dtype=np.float64), out=self.indices)
+        np.multiply(gamma_a, self.indices, out=self.gammas)
+        np.add(self.gammas, gamma_b, out=self.gammas)
+
+        np.multiply(fx_values, self.inv_alpha, out=self.scaled_fx)
+        np.subtract(self.scaled_fx, self.gammas, out=self.scaled_fx)
+
+        np.add(self.scaled_fx, 0.5, out=self.m_values)
+        np.floor(self.m_values, out=self.m_values)
+
+        np.subtract(self.scaled_fx, self.m_values, out=self.r_values)
+
+        # Compute cache keys, reusing scaled_fx as temp buffer
+        np.multiply(self.r_values, R_GRID, out=self.scaled_fx)
+
+        positive_mask = fx_values >= 0
+
+        # For positive fx: floor(r * R_GRID)
+        # For negative fx: ceil(r * R_GRID)
+        self.cache_keys[positive_mask] = np.floor(
+            self.scaled_fx[positive_mask]
+        ).astype(np.int64)
+
+        self.cache_keys[~positive_mask] = np.ceil(
+            self.scaled_fx[~positive_mask]
+        ).astype(np.int64)
+
+        np.clip(self.cache_keys, -R_GRID, R_GRID, out=self.cache_keys)
+        np.add(self.cache_keys, R_GRID, out=self.cache_keys)
+
+        m_view = memoryview(self.m_values)
+        gamma_view = memoryview(self.gammas)
+        snapped_view = memoryview(self.snapped_out)
+        cache_keys_view = memoryview(self.cache_keys)
+        fx_values_view = memoryview(fx_values)
+
+        alpha_local = self.alpha
+        bitbuf_local = bitbuffer
+        distribution_scale_local = self.distribution_scale
+        mass_threshold_local = self.mass_threshold
+        symmetric_cache_local = symmetric_cache
+        R_GRID_local = R_GRID
+
+        for i in range(n):
+            key = cache_keys_view[i]
+            cached = symmetric_cache_local[key]
+
+            # Since this version assumes the cache is prebuilt,
+            # a miss should be treated as an error.
+            # if cached is None:
+            #     raise RuntimeError(
+            #         f"Missing symmetric cache entry for key={key}. "
+            #         "Call build/load symmetric cache before sampling."
+            #     )
+
+            r_quantized = (key - R_GRID_local) / R_GRID_local
+
+            outcomes, rows_by_col, k_max = cached
+
+            m = m_view[i]
+            gamma = gamma_view[i]
+
+            idx = knuth_yao_redraw_fast_inlined(bitbuf_local, rows_by_col)
+            sampled_k = outcomes[idx]
+
+            if sampled_k != math.inf and sampled_k != -math.inf:
+                snapped_view[i] = (m + sampled_k + gamma) * alpha_local
+            else:
+                direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
+
+                snapped_view[i] = finish_snapped_point_from_tail(
+                    fx_values_view[i],
+                    m=m,
+                    gamma=gamma,
+                    alpha=alpha_local,
+                    r=r_quantized,
                     distribution_scale=distribution_scale_local,
                     mass_threshold=mass_threshold_local,
                     start_direction=direction,

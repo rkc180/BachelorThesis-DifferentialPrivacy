@@ -7,8 +7,8 @@ from opacusSnappedParallelPrebuiltCache import shutdown_cpu_pools
 from pythonNew.snapToGridPreBuiltCache import clear_sampling_caches
 
 
-from opacusCYTHON import shutdown_cpu_pools as shutdown_cython_cpu_pools
-from cyNew.snapToGrid import clear_sampling_caches as clear_cython_sampling
+# from opacusCYTHON import shutdown_cpu_pools as shutdown_cython_cpu_pools
+# from cyNew.snapToGrid import clear_sampling_caches as clear_cython_sampling
 
 warnings.filterwarnings(
     "ignore",
@@ -399,12 +399,12 @@ def run_device(
         print(f"\nRunning case: {case.label}")
         
         # Reset python caches
-        # clear_sampling_caches()
-        # shutdown_cpu_pools()
+        clear_sampling_caches()
+        shutdown_cpu_pools()
 
         # Reset cython caches
-        clear_cython_sampling()
-        shutdown_cython_cpu_pools()
+        # clear_cython_sampling()
+        # shutdown_cython_cpu_pools()
 
         result = run_case(case, config)
         results.append(result)
@@ -418,9 +418,9 @@ def run_device(
 def main() -> None:
     config = BenchmarkConfig(
         batch_size=64,
-        train_subset_size=1024*4,
-        test_subset_size=2*512,
-        epochs=4,
+        train_subset_size=1024,
+        test_subset_size=512,
+        epochs=50,
         noise_multiplier=1.0,  
         max_grad_norm=4.0,
         snapped_alpha=2.0,
