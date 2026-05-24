@@ -16,8 +16,12 @@ import time
 
 
 R_GRID = 1024
+R_MIN = -R_GRID // 2   # -512
+R_MAX =  R_GRID // 2   #  512
 
-symmetric_cache = [None] * (2 * R_GRID + 1)
+# symmetric_cache = [None] * (2 * R_GRID + 1)
+symmetric_cache = [None] * (R_MAX - R_MIN + 1)
+
 _symmetric_cache_params = None
 
 tail_cache = {}
@@ -59,10 +63,11 @@ def build_full_symmetric_cache(distribution_scale, mass_threshold):
     """
     Build all symmetric sampling tables for all quantized r values.
     """
-    full_cache = [None] * (2 * R_GRID + 1)
+    full_cache = [None] * (R_MAX - R_MIN + 1)
 
-    for cache_key in range(2 * R_GRID + 1):
-        r_quantized = (cache_key - R_GRID) / R_GRID
+    for r_idx in range(R_MIN, R_MAX + 1):
+        r_quantized = r_idx / R_GRID
+        cache_key = r_idx - R_MIN
 
         outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
             r=r_quantized,
@@ -179,8 +184,8 @@ def atomic_pickle_dump(obj, path):
 def build_precomputed_tail_cache(distribution_scale, mass_threshold, max_tail_layers=1):
     built_tail_cache = {}
 
-    for cache_key in range(2 * R_GRID + 1):
-        r_quantized = (cache_key - R_GRID) / R_GRID
+    for cache_key in range(R_MAX - R_MIN + 1):
+        r_quantized = (cache_key + R_MIN) / R_GRID
 
         symmetric_entry = symmetric_cache[cache_key]
         # if symmetric_entry is None:
@@ -323,12 +328,12 @@ def load_tail_cache(cache_dir, distribution_scale, mass_threshold, max_tail_laye
 def get_symmetric_cache_key(r):
     r_idx = int(math.floor(r * R_GRID + 0.5))
 
-    if r_idx < -R_GRID:
-        r_idx = -R_GRID
-    elif r_idx > R_GRID:
-        r_idx = R_GRID
+    if r_idx < R_MIN:
+        r_idx = R_MIN
+    elif r_idx > R_MAX:
+        r_idx = R_MAX
 
-    return r_idx + R_GRID
+    return r_idx - R_MIN
 
 
 
@@ -349,13 +354,13 @@ def get_inward_quantized_r_and_key(fx, r):
     else:
         r_idx = math.ceil(x)
 
-    if r_idx < -R_GRID:
-        r_idx = -R_GRID
-    elif r_idx > R_GRID:
-        r_idx = R_GRID
+    if r_idx < R_MIN:
+        r_idx = R_MIN
+    elif r_idx > R_MAX:
+        r_idx = R_MAX
 
     r_quantized = r_idx / R_GRID
-    cache_key = r_idx + R_GRID
+    cache_key = r_idx - R_MIN
 
     return r_quantized, cache_key
 
@@ -377,6 +382,7 @@ def get_tail_sampling_table(fx, r, start_k, direction, distribution_scale, mass_
     if cached is not None:
         return cached
     
+    # print(f"Missing tail cache entry for key={tail_cache_key}. ")
     # Cache miss, need to build the table
     outcomes, probabilities, k_max = build_discrete_gaussian_symmetrical(
         r=r_quantized,
@@ -521,6 +527,7 @@ def sample_snapped_points_affine_gamma_vectorized(fx_values, snapped_out: np.nda
             direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
 
             snapped_view[i] = finish_snapped_point_from_tail(
+                fx=fx,
                 m=m,
                 gamma=gamma,
                 alpha=alpha,
@@ -589,12 +596,6 @@ class SnappedSampler:
             #     r=r, distribution_scale=self.distribution_scale, mass_threshold=self.mass_threshold
             # )
 
-            # Avoid calling the cache key function
-            cache_key = int(r * R_GRID_local + 0.5) + R_GRID_local
-            if cache_key < 0: cache_key = 0
-            elif cache_key > 2 * R_GRID_local: cache_key = 2 * R_GRID_local
-            cached = symmetric_cache_local[cache_key]
-
             # If cached is None, we need to build the table and populate the cache
             fx = fx_values[i]
             x = r * R_GRID_local
@@ -603,12 +604,16 @@ class SnappedSampler:
             else:
                 r_idx = math.ceil(x)
 
-            if r_idx < -R_GRID_local:
-                r_idx = -R_GRID_local
-            elif r_idx > R_GRID_local:
-                r_idx = R_GRID_local
+            R_MIN_local = -R_GRID_local // 2
+            R_MAX_local = R_GRID_local // 2
 
-            cache_key = int(r_idx + R_GRID_local)
+            if r_idx < R_MIN_local:
+                r_idx = R_MIN_local
+            elif r_idx > R_MAX_local:
+                r_idx = R_MAX_local
+
+            cache_key = int(r_idx - R_MIN_local)
+
             r_quantized = r_idx / R_GRID_local
             cached = symmetric_cache_local[cache_key]
             
@@ -640,7 +645,11 @@ class SnappedSampler:
             else:
                 direction = DIRECTION_POS if sampled_k > 0 else DIRECTION_NEG
                 snapped_view[i] = finish_snapped_point_from_tail(
-                    m=m, gamma=gamma, alpha=alpha_local, r=r_quantized,
+                    fx=fx,
+                    m=m,
+                    gamma=gamma,
+                    alpha=alpha_local,
+                    r=r_quantized,
                     distribution_scale=distribution_scale_local,
                     mass_threshold=mass_threshold_local,
                     start_direction=direction,
@@ -671,8 +680,8 @@ class SnappedSampler:
         self.cache_keys[positive_mask] = np.floor(self.scaled_fx[positive_mask]).astype(np.int64)
         self.cache_keys[~positive_mask] = np.ceil(self.scaled_fx[~positive_mask]).astype(np.int64)
 
-        np.clip(self.cache_keys, -R_GRID, R_GRID, out=self.cache_keys)
-        np.add(self.cache_keys, R_GRID, out=self.cache_keys)
+        np.clip(self.cache_keys, R_MIN, R_MAX, out=self.cache_keys)
+        np.subtract(self.cache_keys, R_MIN, out=self.cache_keys)
 
         alpha_local = self.alpha
         bitbuf_local = bitbuffer
@@ -702,7 +711,7 @@ class SnappedSampler:
 
             if key != current_key:
                 current_key = key
-                r_quantized = (key - R_GRID) / R_GRID
+                r_quantized = (key + R_MIN) / R_GRID
                 cached = symmetric_cache_local[key]
                 if cached is None:
                     outcomes_new, probabilities, k_max_new = build_discrete_gaussian_symmetrical(
@@ -757,8 +766,8 @@ class SnappedSampler:
         self.cache_keys[positive_mask] = np.floor(self.scaled_fx[positive_mask]).astype(np.int64)
         self.cache_keys[~positive_mask] = np.ceil(self.scaled_fx[~positive_mask]).astype(np.int64)
 
-        np.clip(self.cache_keys, -R_GRID, R_GRID, out=self.cache_keys)
-        np.add(self.cache_keys, R_GRID, out=self.cache_keys)
+        np.clip(self.cache_keys, R_MIN, R_MAX, out=self.cache_keys)
+        np.subtract(self.cache_keys, R_MIN, out=self.cache_keys)
 
         alpha_local = self.alpha
         bitbuf_local = bitbuffer
@@ -787,7 +796,7 @@ class SnappedSampler:
 
             if key != current_key:
                 current_key = key
-                r_quantized = (key - R_GRID) / R_GRID
+                r_quantized = (key + R_MIN) / R_GRID
                 cached = symmetric_cache_local[key]
 
                 # if cached is None:
@@ -849,8 +858,8 @@ class SnappedSampler:
             self.scaled_fx[~positive_mask]
         ).astype(np.int64)
 
-        np.clip(self.cache_keys, -R_GRID, R_GRID, out=self.cache_keys)
-        np.add(self.cache_keys, R_GRID, out=self.cache_keys)
+        np.clip(self.cache_keys, R_MIN, R_MAX, out=self.cache_keys)
+        np.subtract(self.cache_keys, R_MIN, out=self.cache_keys)
 
         m_view = memoryview(self.m_values)
         gamma_view = memoryview(self.gammas)
@@ -877,7 +886,7 @@ class SnappedSampler:
             #         "Call build/load symmetric cache before sampling."
             #     )
 
-            r_quantized = (key - R_GRID_local) / R_GRID_local
+            r_quantized = (key + R_MIN) / R_GRID_local
 
             outcomes, rows_by_col, k_max = cached
 

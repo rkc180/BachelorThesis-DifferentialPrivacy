@@ -1,8 +1,10 @@
 import numpy as np
 cimport numpy as cnp
 from libc.math cimport floor, ceil, INFINITY
-from libc.stdint cimport int8_t
+from libc.stdint cimport int8_t, uint64_t
 from cyNew.BitStream cimport BitBuffer
+from libcpp.unordered_map cimport unordered_map
+from cython.operator cimport dereference as deref
 
 from cyNew.knuthYao cimport _knuth_yao_redraw_fast, _get_rows_by_col
 from cyNew.buildDiscreteGaussian cimport (
@@ -18,30 +20,37 @@ ctypedef struct SymmetricSamplingTableView:
     int k_max
     bint ready
 
+ctypedef struct TailSamplingTableView:
+    double* outcomes
+    Py_ssize_t outcomes_len
+    vector[vector[int]]* rows_by_col
+    int k_max
+    bint ready
+
 
 cdef enum:
     R_GRID = 1024
-    R_CACHE_SIZE = 2 * R_GRID + 1
+    R_MIN = -R_GRID // 2
+    R_MAX = R_GRID // 2
+    R_CACHE_SIZE = R_MAX - R_MIN + 1
+
 cache_sym_tables = [None] * R_CACHE_SIZE # Type is Symmetric sampling table
 cdef bint symmetric_cache_ready = False
-cache_tail_tables = {}
 cdef SymmetricSamplingTableView[R_CACHE_SIZE] sym_cache_views
+
+cdef list tail_table_owners = []
+cdef vector[TailSamplingTableView] tail_cache_views
+cdef unordered_map[uint64_t, Py_ssize_t] tail_cache_index # maps cache key to tail_cache_views
 
 cdef enum:
     DIR_BOTH = 0
     DIR_POS = 1
     DIR_NEG = 2
 
-DIRECTION_BOTH = DIR_BOTH
-DIRECTION_POS = DIR_POS
-DIRECTION_NEG = DIR_NEG
-
 cdef class SymmetricSamplingTable:
     cdef cnp.float64_t[:] outcomes
     cdef vector[vector[int]] rows_by_col
     cdef int k_max
-
-
 
 
 
@@ -56,6 +65,18 @@ cdef inline SymmetricSamplingTableView* _get_symmetric_sampling_table(
     int cache_key
 ) noexcept nogil:
     return &sym_cache_views[cache_key]
+
+
+cdef inline uint64_t _tail_cache_key(
+    int cache_key,
+    int start_k,
+    int direction
+) noexcept nogil:
+    return (
+        (<uint64_t>cache_key << 32)
+        | (<uint64_t>start_k << 2)
+        | <uint64_t>direction
+    )
 
 
 
@@ -80,28 +101,33 @@ cdef inline void _get_quantized_r_cache_slot(
     else:
         r_idx = <int>ceil(x)
 
-    if r_idx < -R_GRID:
-        r_idx = -R_GRID
-    elif r_idx > R_GRID:
-        r_idx = R_GRID
+    if r_idx < R_MIN:
+        r_idx = R_MIN
+    elif r_idx > R_MAX:
+        r_idx = R_MAX
 
     r_quantized[0] = r_idx / <double>R_GRID
-    cache_key[0] = r_idx + R_GRID
+    cache_key[0] = r_idx - R_MIN
 
 
 cpdef void clear_sampling_caches():
-    global cache_sym_tables, cache_tail_tables, symmetric_cache_ready
-    cache_tail_tables = {}
-    symmetric_cache_ready = False
+    global cache_sym_tables, symmetric_cache_ready
 
     cdef int i
+
+    tail_table_owners.clear()
+    tail_cache_views.clear()
+    tail_cache_index.clear()
+
+    symmetric_cache_ready = False
     cache_sym_tables = [None] * R_CACHE_SIZE
+
     for i in range(R_CACHE_SIZE):
         sym_cache_views[i].ready = False
 
 
 
-cdef inline TailSamplingTable _get_tail_sampling_table(
+cdef inline TailSamplingTableView* _get_tail_sampling_table_view(
     double fx,
     double r,
     int start_k,
@@ -109,24 +135,28 @@ cdef inline TailSamplingTable _get_tail_sampling_table(
     double distribution_scale,
     double mass_threshold
 ):
-    cdef int k_max
-    cdef object cached
-    cdef TailSamplingTable table
-    cdef object outcomes_obj
-    cdef object probabilities_obj
-    cdef vector[vector[int]] get_rows_by_col
-    cdef double r_quantized
-    cdef int cache_key
+    cdef:
+        int k_max
+        TailSamplingTable table
+        TailSamplingTableView view
+        object outcomes_obj
+        object probabilities_obj
+        vector[vector[int]] get_rows_by_col
+        double r_quantized
+        int cache_key
+        uint64_t key
+        unordered_map[uint64_t, Py_ssize_t].iterator it
+        Py_ssize_t owner_idx
 
     _get_quantized_r_cache_slot(r, fx, &r_quantized, &cache_key)
+    key = _tail_cache_key(cache_key, start_k, direction)
 
-    cached = cache_tail_tables.get((r_quantized, start_k, direction))
-
-    if cached is not None:
-        return <TailSamplingTable>cached
+    it = tail_cache_index.find(key)
+    if it != tail_cache_index.end():
+        return &tail_cache_views[deref(it).second]
 
     outcomes_obj, probabilities_obj, k_max = _build_discrete_gaussian_symmetrical(
-        r=r,
+        r=r_quantized,
         start_k=start_k,
         direction=direction,
         distribution_scale=distribution_scale,
@@ -142,9 +172,20 @@ cdef inline TailSamplingTable _get_tail_sampling_table(
     table.outcomes = outcomes_obj
     table.rows_by_col = get_rows_by_col
     table.k_max = k_max
-    cache_tail_tables[(r_quantized, start_k, direction)] = table
 
-    return table
+    owner_idx = len(tail_table_owners)
+    tail_table_owners.append(table)
+
+    view.outcomes = &table.outcomes[0]
+    view.outcomes_len = table.outcomes.shape[0]
+    view.rows_by_col = &table.rows_by_col
+    view.k_max = k_max
+    view.ready = True
+
+    tail_cache_views.push_back(view)
+    tail_cache_index[key] = owner_idx
+
+    return &tail_cache_views[owner_idx]
 
 cdef inline double _finish_snapped_point_from_tail(
     double fx,
@@ -160,9 +201,7 @@ cdef inline double _finish_snapped_point_from_tail(
     BitBuffer bitbuf
 ):
     cdef:
-        TailSamplingTable tail_table
-        cnp.float64_t[:] outcomes
-        vector[vector[int]] rows_by_col
+        TailSamplingTableView* tail_view
         int idx
         double sampled_k
         int direction
@@ -171,28 +210,29 @@ cdef inline double _finish_snapped_point_from_tail(
     k = start_k
 
     while True:
-        tail_table = _get_tail_sampling_table(
+        tail_view = _get_tail_sampling_table_view(
             fx=fx,
             r=r,
             start_k=k,
             direction=direction,
             distribution_scale=distribution_scale,
-            mass_threshold=mass_threshold
+            mass_threshold=mass_threshold,
         )
-        outcomes = tail_table.outcomes
-        rows_by_col = tail_table.rows_by_col
-        idx = _knuth_yao_redraw_fast(bitbuf, rows_by_col)
-        sampled_k = outcomes[idx]
+
+        idx = _knuth_yao_redraw_fast(bitbuf, tail_view.rows_by_col[0])
+        sampled_k = tail_view.outcomes[idx]
 
         if not _is_tail_sentinel(sampled_k):
             return (m + sampled_k + gamma) * alpha
 
         if sampled_k > 0:
-            direction = DIRECTION_POS
+            direction = DIR_POS
         else:
-            direction = DIRECTION_NEG
+            direction = DIR_NEG
 
-        k = tail_table.k_max + 1
+        k = tail_view.k_max + 1
+
+
 
 cpdef build_full_symmetric_cache(double distribution_scale, double mass_threshold):
     global symmetric_cache_ready
@@ -213,13 +253,13 @@ cdef void _build_full_symmetric_cache(double distribution_scale, double mass_thr
     cdef SymmetricSamplingTable table
     cdef int cache_key
     cdef vector[vector[int]] get_rows_by_col
-    for i in range(-R_GRID, R_GRID + 1):
+    for i in range(R_MIN, R_MAX + 1):
         r_quantized = i / <double>R_GRID
-        cache_key = i + R_GRID
+        cache_key = i - R_MIN
         outcomes_obj, probabilities_obj, k_max = _build_discrete_gaussian_symmetrical(
             r=r_quantized,
             start_k=0,
-            direction=DIRECTION_BOTH,
+            direction=DIR_BOTH,
             distribution_scale=distribution_scale,
             mass_threshold=mass_threshold
         )
@@ -346,306 +386,3 @@ cdef void _sample_prebuilt_cache_inner(
             snapped_view[i] = (m + sampled_k + gamma_i) * alpha
 
         gamma_i += gamma_a
-
-
-    
-
-# cdef inline double _finish_snapped_point_from_tail(
-#     double m,
-#     double gamma,
-#     double alpha,
-#     double r,
-#     double distribution_scale,
-#     double mass_threshold,
-#     int start_direction,
-#     int start_k,
-#     BitBuffer bitbuf
-# ):
-#     cdef:
-#         TailSamplingTable tail_table
-#         cnp.float64_t[:] outcomes
-#         int8_t[:, :] P
-#         int idx
-#         double sampled_k
-#         int direction
-
-#     while True:
-#         tail_table = _get_tail_sampling_table(
-#             r=r,
-#             start_k=start_k,
-#             direction=start_direction,
-#             distribution_scale=distribution_scale,
-#             mass_threshold=mass_threshold
-#         )
-#         outcomes = tail_table.outcomes
-#         P = tail_table.probability_matrix
-#         idx = knuth_yao_redraw(bitbuf, P)
-#         sampled_k = outcomes[idx]
-
-#         if not _is_tail_sentinel(sampled_k):
-#             return (m + sampled_k + gamma) * alpha
-
-#         if sampled_k > 0:
-#             direction = DIR_POS
-#         else:
-#             direction = DIR_NEG
-
-#         start_direction = direction
-#         start_k = tail_table.k_max + 1
-
-
-# cdef inline double _sample_snapped_point_core(
-#     double fx,
-#     double alpha,
-#     double inv_alpha,
-#     double gamma,
-#     double distribution_scale,
-#     double mass_threshold,
-#     BitBuffer bitbuf
-# ):
-#     cdef:
-#         double m, r, scaled_fx
-
-#         SymmetricSamplingTable sym_table
-#         cnp.float64_t[:] outcomes
-#         int8_t[:, :] P
-#         int idx
-#         int k_max
-#         double sampled_k
-
-#     scaled_fx = fx * inv_alpha - gamma
-#     m = floor(scaled_fx + 0.5)
-#     r = scaled_fx - m
-
-#     sym_table = _get_symmetric_sampling_table(
-#         r=r,
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold
-#     )
-#     outcomes = sym_table.outcomes
-#     P = sym_table.probability_matrix
-#     k_max = sym_table.k_max
-#     idx = knuth_yao_redraw(bitbuf, P)
-#     sampled_k = outcomes[idx]
-
-#     if not _is_tail_sentinel(sampled_k):
-#         return (m + sampled_k + gamma) * alpha
-
-#     return _finish_snapped_point_from_tail(
-#         m=m,
-#         gamma=gamma,
-#         alpha=alpha,
-#         r=r,
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold,
-#         start_direction=DIR_POS if sampled_k > 0 else DIR_NEG,
-#         start_k=k_max + 1,
-#         bitbuf=bitbuf
-#     )
-
-# # returns SST if cached, otherwise calcualtes, caches and returns the result
-# cdef inline SymmetricSamplingTable _get_symmetric_sampling_table(
-#     double r,
-#     double distribution_scale,
-#     double mass_threshold
-# ):
-#     cdef int slot = _get_r_cache_slot(r)
-#     cdef int k_max
-#     cdef object cached
-#     cdef SymmetricSamplingTable table
-#     cdef object outcomes_obj
-#     cdef object probabilities_obj
-#     cdef object matrix_obj
-
-#     cached = cache_sym_tables[slot]
-
-#     if cached is not None:
-#         return <SymmetricSamplingTable>cached
-
-#     outcomes_obj, probabilities_obj, k_max = _build_discrete_gaussian_symmetrical(
-#         r=r,
-#         start_k=0,
-#         direction=DIRECTION_BOTH,
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold
-#     )
-
-#     matrix_obj = _build_probability_matrix_from_view(
-#         probabilities_obj,
-#         max_bits=64,
-#         validate=False
-#     )
-
-#     table = SymmetricSamplingTable()
-#     table.outcomes = outcomes_obj
-#     table.probability_matrix = matrix_obj
-#     table.k_max = k_max
-#     cache_sym_tables[slot] = table
-
-#     return table
-
-
-# cdef inline TailSamplingTable _get_tail_sampling_table(
-#     double r,
-#     int start_k,
-#     int direction,
-#     double distribution_scale,
-#     double mass_threshold
-# ):
-#     cdef tuple key = _get_tail_cache_key(r, start_k, direction)
-#     cdef int k_max
-#     cdef object cached
-#     cdef TailSamplingTable table
-#     cdef object outcomes_obj
-#     cdef object probabilities_obj
-#     cdef object matrix_obj
-
-#     cached = cache_tail_tables.get(key)
-
-#     if cached is not None:
-#         return <TailSamplingTable>cached
-
-#     outcomes_obj, probabilities_obj, k_max = _build_discrete_gaussian_symmetrical(
-#         r=r,
-#         start_k=start_k,
-#         direction=direction,
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold
-#     )
-
-#     matrix_obj = _build_probability_matrix_from_view(
-#         probabilities_obj,
-#         max_bits=64,
-#         validate=False
-#     )
-
-#     table = TailSamplingTable()
-#     table.outcomes = outcomes_obj
-#     table.probability_matrix = matrix_obj
-#     table.k_max = k_max
-#     cache_tail_tables[key] = table
-
-#     return table
-
-
-# cpdef sample_snapped_point(
-#     double fx,
-#     double alpha,
-#     double gamma,
-#     double sigma,
-#     BitBuffer bitbuf,
-#     bint symmetric=False,
-#     bint verbose=False
-# ):
-#     cdef double distribution_scale
-#     cdef double inv_alpha
-#     cdef double mass_threshold = DEFAULT_MASS_THRESHOLD
-
-#     if not symmetric:
-#         raise ValueError("Asymmetrical snapped sampling is no longer supported")
-
-#     distribution_scale = alpha / sigma
-#     inv_alpha = 1.0 / alpha
-#     _prepare_symmetric_cache(
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold
-#     )
-
-#     return _sample_snapped_point_core(
-#         fx=fx,
-#         alpha=alpha,
-#         inv_alpha=inv_alpha,
-#         gamma=gamma,
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold,
-#         bitbuf=bitbuf
-#     )
-
-
-# cpdef sample_snapped_points_affine_gamma(
-#     double[:] fx_values,
-#     double alpha,
-#     double sigma,
-#     BitBuffer bitbuf,
-#     double gamma_a=0.0,
-#     double gamma_b=0.0,
-#     Py_ssize_t start_index=0,
-#     bint symmetric=False
-# ):
-#     cdef:
-#         Py_ssize_t n = fx_values.shape[0]
-#         cnp.ndarray[cnp.float64_t, ndim=1] snapped = np.empty(n, dtype=np.float64)
-#         cnp.float64_t[:] snapped_view = snapped
-#         Py_ssize_t i
-#         double gamma_i
-#         double distribution_scale
-#         double inv_alpha
-#         double mass_threshold = DEFAULT_MASS_THRESHOLD
-
-#     if not symmetric:
-#         raise ValueError("Asymmetrical snapped sampling is no longer supported")
-
-#     distribution_scale = alpha / sigma
-#     inv_alpha = 1.0 / alpha
-#     _prepare_symmetric_cache(
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold
-#     )
-
-#     gamma_i = gamma_a * start_index + gamma_b
-#     for i in range(n):
-#         snapped_view[i] = _sample_snapped_point_core(
-#             fx=fx_values[i],
-#             alpha=alpha,
-#             inv_alpha=inv_alpha,
-#             gamma=gamma_i,
-#             distribution_scale=distribution_scale,
-#             mass_threshold=mass_threshold,
-#             bitbuf=bitbuf
-#         )
-#         gamma_i += gamma_a
-
-#     return snapped
-
-
-# cpdef void fill_snapped_points_affine_gamma(
-#     double[:] fx_values,
-#     double[:] snapped_out,
-#     double alpha,
-#     double sigma,
-#     BitBuffer bitbuf,
-#     double gamma_a=0.0,
-#     double gamma_b=0.0,
-#     Py_ssize_t start_index=0,
-#     bint symmetric=False
-# ):
-#     cdef:
-#         Py_ssize_t n = fx_values.shape[0]
-#         Py_ssize_t i
-#         double gamma_i
-#         double distribution_scale
-#         double inv_alpha
-#         double mass_threshold = DEFAULT_MASS_THRESHOLD
-
-#     if not symmetric:
-#         raise ValueError("Asymmetrical snapped sampling is no longer supported")
-
-#     distribution_scale = alpha / sigma
-#     inv_alpha = 1.0 / alpha
-#     _prepare_symmetric_cache(
-#         distribution_scale=distribution_scale,
-#         mass_threshold=mass_threshold
-#     )
-
-#     gamma_i = gamma_a * start_index + gamma_b
-#     for i in range(n):
-#         snapped_out[i] = _sample_snapped_point_core(
-#             fx=fx_values[i],
-#             alpha=alpha,
-#             inv_alpha=inv_alpha,
-#             gamma=gamma_i,
-#             distribution_scale=distribution_scale,
-#             mass_threshold=mass_threshold,
-#             bitbuf=bitbuf
-#         )
-#         gamma_i += gamma_a

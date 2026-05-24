@@ -7,8 +7,8 @@ from opacusSnappedParallelPrebuiltCache import shutdown_cpu_pools
 from pythonNew.snapToGridPreBuiltCache import clear_sampling_caches
 
 
-# from opacusCYTHON import shutdown_cpu_pools as shutdown_cython_cpu_pools
-# from cyNew.snapToGrid import clear_sampling_caches as clear_cython_sampling
+from opacusCYTHON import shutdown_cpu_pools as shutdown_cython_cpu_pools
+from cyNew.snapToGrid import clear_sampling_caches as clear_cython_sampling
 
 warnings.filterwarnings(
     "ignore",
@@ -66,6 +66,7 @@ class BenchmarkCase:
     label: str
     use_snapped: bool
     device: torch.device
+    secure_mode: bool = True
     snapped_parallel_workers: int = 1
     snapped_words_per_batch: int = 1 << 20
 
@@ -156,7 +157,7 @@ def make_privacy_engine(case: BenchmarkCase, config: BenchmarkConfig):
             secure_mode=True,
         )
 
-    return PrivacyEngine(secure_mode=True)
+    return PrivacyEngine(secure_mode=case.secure_mode)
 
 
 def run_case(case: BenchmarkCase, config: BenchmarkConfig) -> BenchmarkResult:
@@ -261,10 +262,17 @@ def build_model_configurations(
     words_per_batch_options: list[int],
 ) -> list[BenchmarkCase]:
     cases = [
+        BenchmarkCase( # Hardcode non-snapped cases using normal PRNG and CSPRNG for comparison
+            label="Gaussian using PRNG",
+            use_snapped=False,
+            device=device,
+            secure_mode=False,
+        ),
         BenchmarkCase(
             label="Gaussian using CSPRNG",
             use_snapped=False,
             device=device,
+            secure_mode=True,
         )
     ]
 
@@ -398,13 +406,13 @@ def run_device(
     for case in cases:
         print(f"\nRunning case: {case.label}")
         
-        # Reset python caches
-        clear_sampling_caches()
-        shutdown_cpu_pools()
+        # # Reset python caches
+        # clear_sampling_caches()
+        # shutdown_cpu_pools()
 
         # Reset cython caches
-        # clear_cython_sampling()
-        # shutdown_cython_cpu_pools()
+        clear_cython_sampling()
+        shutdown_cython_cpu_pools()
 
         result = run_case(case, config)
         results.append(result)
@@ -420,16 +428,16 @@ def main() -> None:
         batch_size=64,
         train_subset_size=1024,
         test_subset_size=512,
-        epochs=50,
+        epochs=10,
         noise_multiplier=1.0,  
         max_grad_norm=4.0,
         snapped_alpha=2.0,
         snapped_gamma_a=0.83,
         snapped_gamma_b=0.03,
-        snapped_mass_threshold=0.99,
+        snapped_mass_threshold=0.999,
     )
 
-    worker_options = [1, 2, 3, 8] # 1, 2, 3, 4, 5, 6, 7, 8,
+    worker_options = [1, 8, 12] # 1, 2, 3, 4, 5, 6, 7, 8,
     words_per_batch_options = [1 << 17] # 1 << 14, 1 << 15, 1 << 16, 1 << 18
 
     print(

@@ -74,7 +74,7 @@ class SnappedDPOptimizer(DPOptimizer):
             offset += numel
 
         # Step 4: compute snapped noise for the entire buffer in parallel
-        snapped_np = parallel_compute_snapped_points(
+        snapped_np = parallel_compute_snapped_points_cython(
             generator=self.generator,
             use_gpu_bitbuffer=self.snapped_noise_params.use_gpu_bitbuffer,
             fx_values=self.reference_buffer,

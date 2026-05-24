@@ -98,10 +98,6 @@ def get_rows_by_col_no_cache(probabilities, max_bits=64, scale_bits=20, decimals
     return rows_by_col
 
 
-rows_by_col_cache = {}
-def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):  
-    probs_np = np.asarray(probabilities, dtype=np.float64)
-
     # Integer quantization of probabilities to avoid floating-point issues and improve caching
     # total = probs_np.sum()
     # probs_np = probs_np / total
@@ -130,6 +126,12 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
     #     return cached
 
     # Cache miss so compute it and store in cache
+# rows_by_col_cache = {}
+def get_rows_by_col_old(probabilities, max_bits=32):  
+    probs_np = np.asarray(probabilities, dtype=np.float64)
+
+
+
     p = probs_np.copy() # Maybe change later
     rows_by_col = []
 
@@ -145,6 +147,36 @@ def get_rows_by_col(probabilities, max_bits=64, scale_bits=20, decimals=10):
 
         # rows_by_col.append(memoryview(rows))
         # or memoryview(rows), but tuple is often faster for tiny arrays
+
+    rows_by_col = tuple(rows_by_col)
+    # rows_by_col_cache[cache_key] = rows_by_col
+    return rows_by_col
+
+def get_rows_by_col(probabilities, max_bits=32):  
+    probs = np.asarray(probabilities, dtype=np.float64)
+    # probs = np.maximum(probs, 0.0)
+    # probs = probs / probs.sum()
+
+    Q = 1 << max_bits
+
+    raw = probs * Q
+    weights = np.floor(raw).astype(np.int64)
+
+    missing = Q - int(weights.sum())
+    remainders = raw - weights
+
+    # Give the missing integer units to the largest remainders.
+    order = np.argsort(remainders)[::-1]
+    weights[order[:missing]] += 1
+
+
+    rows_by_col = []
+    for col in range(max_bits):
+        shift = max_bits - 1 - col
+        bits = (weights >> shift) & 1
+        rows = tuple(np.flatnonzero(bits)[::-1].tolist())
+        rows_by_col.append(rows)
+        
 
     rows_by_col = tuple(rows_by_col)
     # rows_by_col_cache[cache_key] = rows_by_col
@@ -168,6 +200,41 @@ def knuth_yao_redraw_fast(bit_buffer, rows_by_col): # Faster than redraw_fast_in
 
 
 def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col): # Faster than redraw_fast if called many times
+    bits = bit_buffer.bits
+    bit_idx = bit_buffer.bit_idx
+    num_bits = bit_buffer.num_bits
+    refill = bit_buffer._refill
+
+    # Evt træk 3 eller 4 bits ad gangen for at reducere overhead
+    # Evt brug original bit buffer herinde og test om det er hurtigere
+    first_iter = True
+
+    while True:
+        if not first_iter:
+            print("Starting new while True loop iteration")
+        first_iter = False
+        d = 0
+
+        for row in rows_by_col: 
+            if bit_idx >= num_bits:
+                refill()
+                bits = bit_buffer.bits
+                bit_idx = bit_buffer.bit_idx
+                num_bits = bit_buffer.num_bits
+
+            bit = bits[bit_idx]
+            bit_idx += 1
+
+            d = (d << 1) | bit
+
+            m = len(row)
+            if d < m:
+                bit_buffer.bit_idx = bit_idx
+                return row[d]
+
+            d -= m
+
+def knuth_yao_redraw_fast_inlined_old(bit_buffer, rows_by_col): # Faster than redraw_fast if called many times
     bits = bit_buffer.bits
     bit_idx = bit_buffer.bit_idx
     num_bits = bit_buffer.num_bits

@@ -81,9 +81,15 @@ def expand_two_sided_adaptive(scale, r, mass_threshold):
     outcomes.append(INF)
     probabilities.append(pos_tail)
 
+    # Check that probabilities sum to 1 (within some tolerance lower than 1 since we cannot allow bigger than 1)
+    total_prob = sum(probabilities)
+    if total_prob > 1.0:
+        raise RuntimeError(f"Total probability exceeds 1: {total_prob:.6f}")
+
     return outcomes, probabilities, last_neg_k, last_pos_k
 
 def expand_two_sided_symmetric(scale, r, mass_threshold):
+    # print(f"Expanding two-sided symmetric with scale={scale}, r={r}, mass_threshold={mass_threshold}")
     outcomes = []
     probabilities = []
 
@@ -123,17 +129,24 @@ def expand_two_sided_symmetric(scale, r, mass_threshold):
 
     last_k = k - 1
 
-    neg_tail = tail_mass_neg_fast_simple(scale, r, last_k)
-    pos_tail = tail_mass_pos_fast_simple(scale, r, last_k)
+    # neg_tail = tail_mass_neg_fast_simple(scale, r, last_k)
+    # pos_tail = tail_mass_pos_fast_simple(scale, r, last_k)
 
+    # outcomes.append(-INF)
+    # probabilities.append(neg_tail)
+
+    # outcomes.append(INF)
+    # probabilities.append(pos_tail)
+
+    neg_tail = tail_mass_neg_fast_simple(scale, r, last_k)
     outcomes.append(-INF)
     probabilities.append(neg_tail)
 
+    pos_tail = 1 - sum(probabilities)
     outcomes.append(INF)
     probabilities.append(pos_tail)
 
-    # # Add tail
-    # outcomes, probabilities = append_tail(outcomes, probabilities, scale, r, k - 1, k - 1)
+    # print(outcomes)
 
     return outcomes, probabilities, last_k
 
@@ -177,6 +190,9 @@ def expand_one_sided(scale, r, start_k, direction, mass_threshold):
 
     outcomes.append(tail_outcome)
     probabilities.append(remaining)
+
+    # for prob, outcome in zip(probabilities, outcomes):
+    #     print(f"Outcome: {outcome}, Probability: {prob:.20f}")
 
     return outcomes, probabilities, k - 1
 

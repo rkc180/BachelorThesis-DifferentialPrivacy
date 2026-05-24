@@ -1,7 +1,6 @@
 from libc.stdint cimport uint64_t, int8_t
 from libc.math cimport fabs
 cimport cython
-import numpy as np
 cimport numpy as cnp
 from cyNew.BitStream cimport BitBuffer
 
