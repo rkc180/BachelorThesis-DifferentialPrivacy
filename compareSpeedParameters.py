@@ -49,7 +49,7 @@ class BenchmarkConfig:
     learning_rate: float = 0.15
     noise_multiplier: float = 1.0
     max_grad_norm: float = 4.0
-    delta: float = 1e-5
+    delta: float = 1e-7
 
     snapped_alpha: float = 1.0
     snapped_gamma_a: float = 0.0
@@ -507,14 +507,15 @@ def main() -> None:
     train_subset_size = 60000
     config = BenchmarkConfig(
         lot_size=245,
-        physical_batch_size=125,
+        physical_batch_size=123,
+        delta=1e-7,
 
         train_subset_size=train_subset_size,
         test_subset_size=10000,
         epochs=2,
         noise_multiplier=2.0,
         max_grad_norm=4.0,
-        snapped_alpha=14.0,
+        snapped_alpha=13.0,
         snapped_gamma_a=0.2016536442,
         snapped_gamma_b=0.1091931601,
         snapped_mass_threshold=0.999,

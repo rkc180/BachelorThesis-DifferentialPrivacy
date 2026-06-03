@@ -656,6 +656,7 @@ def main() -> None:
     config = BenchmarkConfig(
         lot_size=245,
         physical_batch_size=125,
+        delta=1e-7,
 
         train_subset_size=train_subset_size,
         test_subset_size=10000,
@@ -681,11 +682,13 @@ def main() -> None:
 
     # Python best speed hyperparameters
     workers_python_cpu = 14
-    words_per_batch_python_cpu = 1 << 13 # 8192
+    words_per_batch_python_cpu = 1 << 15 # 32768
 
     # Same as for the CPU
-    workers_python_gpu = 14
+    workers_python_gpu = 18
     words_per_batch_python_gpu = 1 << 13 # 8192
+
+    
 
     print(
         f"Benchmark: lot_size={config.lot_size}, "

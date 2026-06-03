@@ -1,1 +1,0 @@
-cdef inline int _direction_to_int(object direction)
