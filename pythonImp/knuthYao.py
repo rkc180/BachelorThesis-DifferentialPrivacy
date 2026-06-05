@@ -12,8 +12,8 @@ def build_probability_matrix(probs: torch.tensor, max_bits = 64):
     
     for j in range(max_bits):
         p *= 2
-        bits = torch.floor(p)
-        matrix[j] = bits.to(torch.int8)
+        bits = torch.tensor(1 if p >= 1.0 else 0, dtype=torch.int8)
+        matrix[j] = bits
         p -= bits
 
     return matrix
@@ -25,8 +25,8 @@ def get_rows_by_col(probabilities, max_bits=64):
 
     for _ in range(max_bits):
         p *= 2.0
-        bits = p.astype(np.int8)
-        p -= bits
+        bits = (p >= 1.0)
+        p -= bits.astype(np.float64)
 
         rows = tuple(np.flatnonzero(bits)[::-1].tolist()) # Rækkerne i denne kolonne hvor bit er 1, i omvendt rækkefølge (så den største række kommer først)
         rows_by_col.append(rows)
