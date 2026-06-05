@@ -27,6 +27,17 @@ cdef int _knuth_yao_redraw_fast(
                 return rows_by_col[col][d]
 
             d -= col_size
+def get_rows_by_col(
+    cnp.ndarray[cnp.float64_t, ndim=1] probs,
+    int max_bits
+):
+    return _get_rows_by_col(probs, max_bits)
+
+def knuth_yao_redraw_fast(
+    BitBuffer bitbuf,
+    vector[vector[int]] rows_by_col
+):
+    return _knuth_yao_redraw_fast(bitbuf, rows_by_col)
 
 cdef vector[vector[int]] _get_rows_by_col(
     double[:] probs,

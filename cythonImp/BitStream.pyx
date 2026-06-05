@@ -64,6 +64,9 @@ cdef class BitBuffer:
         self.bits_used += 1
 
         return bit
-    
+
+    def py_next_bit(self):
+        return self.next_bit()
+
     cpdef get_bits_used(self):
         return self.bits_used
