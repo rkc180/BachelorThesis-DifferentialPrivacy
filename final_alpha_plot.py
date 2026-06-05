@@ -570,8 +570,8 @@ if __name__ == "__main__":
         for alpha in alphas_to_test:
             train_subset_size = 60000
             configs.append(BenchmarkConfig(
-                lot_size=245,               
-                physical_batch_size=123,    # memory/computation batch size
+                lot_size=60,               
+                physical_batch_size=60,    # memory/computation batch size
                 train_subset_size=train_subset_size,
                 test_subset_size=10000,
                 epochs=10,

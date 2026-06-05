@@ -8,7 +8,7 @@ from cythonImp.BitStream cimport BitBuffer
 from cythonImp.BitStream import BitBuffer as BitBufferClass
 from cythonImp.snapToGrid import build_full_symmetric_cache, SnappedSamplerCython
 
-cdef int total_sampled_values = 0
+cdef unsigned long long total_sampled_values = 0
 
 cnp.import_array()
 

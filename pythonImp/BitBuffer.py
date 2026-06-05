@@ -104,7 +104,8 @@ class UnpackedBitBuffer:
             dtype=torch.int64,
             device=self.device,
         )
-        words.random_(generator=self.gen)
+        # words.random_(generator=self.gen)
+        words.random_(torch.iinfo(torch.int64).min, to=None, generator=self.gen)
 
         if self.use_gpu:
             words = words.cpu()
@@ -113,13 +114,20 @@ class UnpackedBitBuffer:
         byte_array = words.numpy().view(np.uint8)
         bits64 = np.unpackbits(byte_array, bitorder="little",).reshape(-1, 64)
 
-        # Drop top/sign bit, because random_ only gives 63 random bits
-        self.numpy_bits = bits64[:, :63].reshape(-1)
+        # # Drop top/sign bit, because random_ only gives 63 random bits
+        # self.numpy_bits = bits64[:, :63].reshape(-1)
+
+        # self.bits = memoryview(self.numpy_bits)
+        # # self.bits = self.numpy_bits
+        # self.bit_idx = 0
+        # self.num_bits = self.words_per_batch * 63
+
+        # Use all 64 bits. With from=int64_min and to=None, the sign bit is unbiased
+        self.numpy_bits = bits64.reshape(-1)
 
         self.bits = memoryview(self.numpy_bits)
-        # self.bits = self.numpy_bits
         self.bit_idx = 0
-        self.num_bits = self.words_per_batch * 63
+        self.num_bits = self.words_per_batch * 64
 
     def next_bit(self):
         if self.bit_idx >= self.num_bits:

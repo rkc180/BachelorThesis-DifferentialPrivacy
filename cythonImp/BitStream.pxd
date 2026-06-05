@@ -13,7 +13,7 @@ cdef class BitBuffer:
         Py_ssize_t word_idx
         uint64_t current_word
         int bits_left
-        public unsigned long bits_used
+        public unsigned long long bits_used
         object device
         int refill_count
 

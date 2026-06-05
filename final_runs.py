@@ -21,6 +21,12 @@ from cythonImp.opacusCYTHON import (
     get_total_samples,
 )
 
+from opacusPYTHON import (
+    shutdown_cpu_pools,
+    # get_cached_bitbuffer_bits_used,
+    # get_total_samples,
+)
+
 import json
 from datetime import datetime as dt
 
@@ -107,9 +113,17 @@ class BenchmarkResult:
 
     # inside optimizer.step()
     avg_clip_ms: float
+    std_clip_ms: float
+
     avg_add_noise_ms: float
+    std_add_noise_ms: float
+
     avg_scale_ms: float
+    std_scale_ms: float
+
     avg_inner_optimizer_ms: float
+    std_inner_optimizer_ms: float
+    
 
     # sampling
     total_bits_used: int
@@ -463,10 +477,19 @@ def run_case(case: BenchmarkCase, config: BenchmarkConfig) -> BenchmarkResult:
 
         avg_step_other_ms=mean(step_other_times) * 1000,
 
+
         avg_clip_ms=mean(step_profiler.clip_times) * 1000,
+        std_clip_ms=std(step_profiler.clip_times) * 1000,
+
         avg_add_noise_ms=mean(step_profiler.add_noise_times) * 1000,
+        std_add_noise_ms=std(step_profiler.add_noise_times) * 1000,
+
         avg_scale_ms=mean(step_profiler.scale_times) * 1000,
+        std_scale_ms=std(step_profiler.scale_times) * 1000,
+
         avg_inner_optimizer_ms=mean(step_profiler.inner_optimizer_times) * 1000,
+        std_inner_optimizer_ms=std(step_profiler.inner_optimizer_times) * 1000,
+        
 
         total_bits_used=total_bits_used,
         total_sampled_values=total_sampled_values,
@@ -486,18 +509,18 @@ def build_model_configurations(
     words_per_batch: int,
 ) -> list[BenchmarkCase]:
     cases = [
-        BenchmarkCase( # Hardcode non-snapped cases using normal PRNG and CSPRNG for comparison
-            label="Gaussian using PRNG",
-            use_snapped=False,
-            device=device,
-            secure_mode=False,
-        ),
-        # BenchmarkCase(
-        #     label="Gaussian using CSPRNG",
+        # BenchmarkCase( # Hardcode non-snapped cases using normal PRNG and CSPRNG for comparison
+        #     label="Gaussian using PRNG",
         #     use_snapped=False,
         #     device=device,
-        #     secure_mode=True,
+        #     secure_mode=False,
         # ),
+        BenchmarkCase(
+            label="Gaussian using CSPRNG",
+            use_snapped=False,
+            device=device,
+            secure_mode=True,
+        ),
         # BenchmarkCase(
         #             label=f"Snapped using CSPRNG, sampling workers={workers}, buffer words={words_per_batch}",
         #             use_snapped=True,   
@@ -663,7 +686,7 @@ def main() -> None:
         epochs=100,
         noise_multiplier=2.0,
         max_grad_norm=4.0,
-        snapped_alpha=14.0,
+        snapped_alpha=13.0,
         snapped_gamma_a=0.2016536442,
         snapped_gamma_b=0.1091931601,
         snapped_mass_threshold=0.999,
@@ -671,17 +694,15 @@ def main() -> None:
 
     # Cython best speed hyperparameters
     # CPU
-    workers_cython_cpu = 18
-    words_per_batch_cython_cpu = 1 << 16 # 65536
-
+    workers_cython_cpu = 8
+    words_per_batch_cython_cpu = 1 << 13 # 8192
 
     # GPU
-    workers_cython_gpu = 16
-    words_per_batch_cython_gpu = 1 << 15 # 32768
-
+    workers_cython_gpu = 18
+    words_per_batch_cython_gpu = 1 << 16 # 65536
 
     # Python best speed hyperparameters
-    workers_python_cpu = 14
+    workers_python_cpu = 18
     words_per_batch_python_cpu = 1 << 15 # 32768
 
     # Same as for the CPU

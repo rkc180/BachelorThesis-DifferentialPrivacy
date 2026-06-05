@@ -31,7 +31,8 @@ cdef class BitBuffer:
             dtype=torch.int64,
             device=self.device,
         )
-        words.random_(generator=self.gen)
+        # words.random_(generator=self.gen)
+        words.random_(torch.iinfo(torch.int64).min, to=None, generator=self.gen)
 
         if self.use_gpu:
             words = words.cpu()
