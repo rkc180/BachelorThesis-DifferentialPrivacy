@@ -1,6 +1,3 @@
-# cython: language_level=3
-# distutils: extra_compile_args = /openmp
-
 from cpython.ref cimport PyObject
 from cython.parallel cimport prange
 

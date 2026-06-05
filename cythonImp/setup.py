@@ -4,11 +4,12 @@ import numpy as np
 import sys
 from pathlib import Path
 
-compile_args = (
-    ["/O2", "/std:c++17"]
-    if sys.platform == "win32"
-    else ["-O3", "-march=native", "-std=c++17"]
-)
+if sys.platform == "win32":
+    compile_args = ["/O2", "/std:c++17", "/openmp"]
+    link_args = []
+else:  # Linux
+    compile_args = ["-O3", "-march=native", "-std=c++17", "-fopenmp"]
+    link_args = ["-fopenmp"]
 force_cython = "--force" in sys.argv or "-f" in sys.argv
 pxd_files = [str(path) for path in Path(".").glob("*.pxd")]
 
@@ -23,6 +24,7 @@ extensions = [
         # so fast-math is unsafe here because it may optimize away
         # finite/infinite distinctions.
         extra_compile_args=compile_args,
+        extra_link_args=link_args,
     )
 ]
 
