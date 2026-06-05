@@ -1,0 +1,10 @@
+[
+  {
+    "device": "CPU",
+    "result": "BenchmarkResult(label='Snapped using CSPRNG, sampling workers=8, buffer words=8192', device='cpu', total_s=60.18581669998821, epochs=2, avg_epoch_s=30.092904000004637, std_epoch_s=0.072891112588472, steps=488, avg_step_ms=112.11006147578836, std_step_ms=9.001048355385025, avg_prep_ms=0.3920938526163332, avg_forward_backward_ms=79.31086045135119, avg_optimizer_step_ms=25.975778074083436, avg_batch_iter_ms=6.424019877188391, avg_step_other_ms=0.0073092205490016176, avg_clip_ms=21.022180941711625, avg_add_noise_ms=4.542831967302816, avg_scale_ms=0.12058422147615079, avg_inner_optimizer_ms=0.23412233647712902, epsilon=np.float64(0.22992285609707544), avg_loss=0.6237830023969239, test_accuracy=0.8678)"
+  },
+  {
+    "device": "GPU",
+    "result": "BenchmarkResult(label='Snapped using CSPRNG, sampling workers=18, buffer words=65536', device='cuda', total_s=15.18268060000264, epochs=2, avg_epoch_s=7.591319499995734, std_epoch_s=0.058275922524591524, steps=488, avg_step_ms=20.680427869115565, std_step_ms=3.0242413964449963, avg_prep_ms=0.5017110653155766, avg_forward_backward_ms=8.784300204886259, avg_optimizer_step_ms=5.346747746234988, avg_batch_iter_ms=5.996412909926072, avg_step_other_ms=0.05125594275266879, avg_clip_ms=2.3806920088660624, avg_add_noise_ms=2.6587887296343857, avg_scale_ms=0.0990493852023959, avg_inner_optimizer_ms=0.12876946732190012, epsilon=np.float64(0.22992285609707544), avg_loss=0.6140889123681202, test_accuracy=0.8688)"
+  }
+]
