@@ -262,10 +262,20 @@ cdef int _expand_two_sided_greedy(
 
 
 cdef inline double p_k(double scale, double r, int k) noexcept nogil:
-    cdef double a, b
-    a = (k - r + 0.5) * scale
-    b = (k - r - 0.5) * scale
-    return 0.5 * (erf(a * INV_SQRT2) - erf(b * INV_SQRT2))
+    cdef double hi, lo, p
+    hi = (k - r + 0.5) * scale
+    lo = (k - r - 0.5) * scale
+
+    if lo >= 0.0:
+        p = 0.5 * (erfc(lo * INV_SQRT2) - erfc(hi * INV_SQRT2))
+    elif hi <= 0.0:
+        p = 0.5 * (erfc(-hi * INV_SQRT2) - erfc(-lo * INV_SQRT2))
+    else:
+        p = 0.5 * (erf(hi * INV_SQRT2) - erf(lo * INV_SQRT2))
+
+    if p < 0.0:
+        return 0.0
+    return p
 
 
 cdef inline double tail_mass_pos(double scale, double r, int K) noexcept nogil:
