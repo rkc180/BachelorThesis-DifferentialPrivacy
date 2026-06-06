@@ -7,6 +7,10 @@ from cythonImp.BitStream import BitBuffer as CythonBitBuffer
 from cythonImp.BitStream import UnpackedBitBuffer as CythonUnpackedBitBuffer
 from pythonImp.BitBuffer import BitBuffer as PythonBitBuffer
 from pythonImp.BitBuffer import UnpackedBitBuffer as PythonUnpackedBitBuffer
+from cythonImp.speedBench import consume_bitbuffer_many
+from cythonImp.speedBench import consume_unpacked_bitbuffer_many
+from cythonImp.speedBench import refill_bitbuffer_many
+from cythonImp.speedBench import refill_unpacked_bitbuffer_many
 
 
 N_BITS = 10_000_000
@@ -19,10 +23,10 @@ MAX_REFILLS_PER_REPEAT = 1_000
 
 
 CASES = [
-    ("python BitBuffer", PythonBitBuffer, "next_bit", "_refill"),
-    ("python UnpackedBitBuffer", PythonUnpackedBitBuffer, "next_bit", "_refill"),
-    ("cython BitBuffer", CythonBitBuffer, "py_next_bit", "py_refill"),
-    ("cython UnpackedBitBuffer", CythonUnpackedBitBuffer, "py_next_bit", "py_refill"),
+    ("python BitBuffer", PythonBitBuffer, None, None),
+    ("python UnpackedBitBuffer", PythonUnpackedBitBuffer, None, None),
+    ("cython BitBuffer", CythonBitBuffer, consume_bitbuffer_many, refill_bitbuffer_many),
+    ("cython UnpackedBitBuffer", CythonUnpackedBitBuffer, consume_unpacked_bitbuffer_many, refill_unpacked_bitbuffer_many),
 ]
 
 
@@ -31,6 +35,10 @@ def consume_bits(next_bit, n_bits):
     for _ in range(n_bits):
         ones += next_bit()
     return ones
+
+
+def consume_python_bits(bit_buffer, n_bits):
+    return consume_bits(bit_buffer.next_bit, n_bits)
 
 
 def median(times):
@@ -42,9 +50,16 @@ def refill_calls_per_repeat():
     return max(1, min(MAX_REFILLS_PER_REPEAT, REFILL_TARGET_WORDS // WORDS_PER_BATCH))
 
 
-def benchmark_refill(buffer_class, refill_name):
+def refill_python_many(bit_buffer, n_refills):
+    for _ in range(n_refills):
+        bit_buffer._refill()
+
+
+def benchmark_refill(buffer_class, refill_many):
     times = []
     n_refills = refill_calls_per_repeat()
+    if refill_many is None:
+        refill_many = refill_python_many
 
     for _ in range(REPEATS):
         generator = csprng.create_random_device_generator("/dev/urandom")
@@ -53,11 +68,9 @@ def benchmark_refill(buffer_class, refill_name):
             words_per_batch=WORDS_PER_BATCH,
             use_gpu=USE_GPU,
         )
-        refill = getattr(bit_buffer, refill_name)
 
         start = time.perf_counter()
-        for _ in range(n_refills):
-            refill()
+        refill_many(bit_buffer, n_refills)
         seconds = time.perf_counter() - start
 
         times.append(seconds)
@@ -72,9 +85,11 @@ def benchmark_refill(buffer_class, refill_name):
     }
 
 
-def benchmark(name, buffer_class, next_bit_name, refill_name):
+def benchmark(name, buffer_class, consume_many, refill_many):
     times = []
     ones_counts = []
+    if consume_many is None:
+        consume_many = consume_python_bits
 
     for _ in range(REPEATS):
         generator = csprng.create_random_device_generator("/dev/urandom")
@@ -83,12 +98,11 @@ def benchmark(name, buffer_class, next_bit_name, refill_name):
             words_per_batch=WORDS_PER_BATCH,
             use_gpu=USE_GPU,
         )
-        next_bit = getattr(bit_buffer, next_bit_name)
 
-        consume_bits(next_bit, WARMUP_BITS)
+        consume_many(bit_buffer, WARMUP_BITS)
 
         start = time.perf_counter()
-        ones = consume_bits(next_bit, N_BITS)
+        ones = consume_many(bit_buffer, N_BITS)
         seconds = time.perf_counter() - start
 
         times.append(seconds)
@@ -96,7 +110,7 @@ def benchmark(name, buffer_class, next_bit_name, refill_name):
 
     median_seconds = median(times)
     mean_bit = sum(ones_counts) / (len(ones_counts) * N_BITS)
-    refill_result = benchmark_refill(buffer_class, refill_name)
+    refill_result = benchmark_refill(buffer_class, refill_many)
 
     return {
         "name": name,

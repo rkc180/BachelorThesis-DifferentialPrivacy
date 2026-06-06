@@ -76,34 +76,6 @@ def knuth_yao_redraw(
 ):
     return _knuth_yao_redraw(bitbuf, probability_matrix)
 
-def knuth_yao_redraw_fast_many(
-    BitBuffer bitbuf,
-    vector[vector[int]] rows_by_col,
-    Py_ssize_t n_samples
-):
-    cdef:
-        Py_ssize_t i
-        long long total = 0
-
-    for i in range(n_samples):
-        total += _knuth_yao_redraw_fast(bitbuf, rows_by_col)
-
-    return total
-
-def knuth_yao_redraw_many(
-    BitBuffer bitbuf,
-    cnp.ndarray[cnp.int8_t, ndim=2] probability_matrix,
-    Py_ssize_t n_samples
-):
-    cdef:
-        Py_ssize_t i
-        long long total = 0
-
-    for i in range(n_samples):
-        total += _knuth_yao_redraw(bitbuf, probability_matrix)
-
-    return total
-
 cdef cnp.ndarray[cnp.int8_t, ndim=2] _build_probability_matrix(
     double[:] probs,
     int max_bits

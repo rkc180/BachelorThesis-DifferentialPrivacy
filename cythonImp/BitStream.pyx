@@ -139,3 +139,4 @@ cdef class UnpackedBitBuffer:
         return self.next_bit()     
     cpdef get_bits_used(self):
         return self.bits_used
+

@@ -9,6 +9,7 @@ from cythonImp.buildDiscreteGaussian import (
 from cythonImp.buildDiscreteGaussian import (
     build_discrete_gaussian_symmetrical as cython_symmetrical,
 )
+from cythonImp.speedBench import build_discrete_gaussian_many
 from pythonImp.buildDiscreteGaussian import (
     build_discrete_gaussian_asymmetrical as python_asymmetrical,
 )
@@ -30,10 +31,10 @@ DISTRIBUTION_SCALE = 2.0
 
 
 CASES = [
-    ("python symmetrical", python_symmetrical),
-    ("python asymmetrical", python_asymmetrical),
-    ("cython symmetrical", cython_symmetrical),
-    ("cython asymmetrical", cython_asymmetrical),
+    ("python symmetrical", python_symmetrical, None),
+    ("python asymmetrical", python_asymmetrical, None),
+    ("cython symmetrical", cython_symmetrical, True),
+    ("cython asymmetrical", cython_asymmetrical, False),
 ]
 
 
@@ -52,7 +53,7 @@ def build_once(builder, r):
     )
 
 
-def benchmark(name, builder, r_values):
+def benchmark_python(name, builder, r_values):
     times = []
     avg_outcomes = 0.0
     avg_prob_sum = 0.0
@@ -84,6 +85,49 @@ def benchmark(name, builder, r_values):
         "avg_outcomes": avg_outcomes,
         "avg_prob_sum": avg_prob_sum,
     }
+
+
+def benchmark_cython(name, symmetrical, r_values):
+    times = []
+    avg_outcomes = 0.0
+    avg_prob_sum = 0.0
+    n_builds = len(r_values) * ROUNDS
+
+    r_values = np.asarray(r_values, dtype=np.float64)
+
+    for _ in range(REPEATS):
+        start = time.perf_counter()
+        total_outcomes, total_prob_sum = build_discrete_gaussian_many(
+            r_values,
+            ROUNDS,
+            MASS_THRESHOLD,
+            START_K,
+            DIRECTION_BOTH,
+            DISTRIBUTION_SCALE,
+            symmetrical,
+        )
+        seconds = time.perf_counter() - start
+
+        times.append(seconds)
+        avg_outcomes = total_outcomes / n_builds
+        avg_prob_sum = total_prob_sum / n_builds
+
+    seconds = median(times)
+
+    return {
+        "name": name,
+        "seconds": seconds,
+        "builds_per_second": n_builds / seconds,
+        "us_per_build": seconds * 1e6 / n_builds,
+        "avg_outcomes": avg_outcomes,
+        "avg_prob_sum": avg_prob_sum,
+    }
+
+
+def benchmark(name, builder, cython_symmetrical, r_values):
+    if cython_symmetrical is None:
+        return benchmark_python(name, builder, r_values)
+    return benchmark_cython(name, cython_symmetrical, r_values)
 
 
 r_values = np.linspace(R_MIN, R_MAX, R_COUNT)

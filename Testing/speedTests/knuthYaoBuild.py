@@ -4,8 +4,8 @@ import numpy as np
 import torch
 
 from cythonImp.buildDiscreteGaussian import build_discrete_gaussian_symmetrical
-from cythonImp.knuthYao import build_probability_matrix as cython_probability_matrix
-from cythonImp.knuthYao import get_rows_by_col as cython_rows_by_col
+from cythonImp.speedBench import build_probability_matrix_many as cython_probability_matrix_many
+from cythonImp.speedBench import get_rows_by_col_many as cython_rows_by_col_many
 from pythonImp.knuthYao import build_probability_matrix as python_probability_matrix
 from pythonImp.knuthYao import get_rows_by_col as python_rows_by_col
 
@@ -21,11 +21,6 @@ START_K = 0
 DIRECTION_BOTH = 0
 DISTRIBUTION_SCALE = 2.0
 MAX_BITS = 64
-
-
-def median(times):
-    times.sort()
-    return times[len(times) // 2]
 
 
 def build_probabilities():
@@ -49,67 +44,89 @@ def build_probabilities():
     return numpy_probs, torch_probs
 
 
-def benchmark(name, builder, probabilities):
+def benchmark_python(name, builder, probabilities, output_kind):
     times = []
     n_builds = len(probabilities) * ROUNDS
+    best_avg_size = 0.0
+    best_avg_nonzero = 0.0
 
     for _ in range(REPEATS):
         checksum = 0
+        total_size = 0
+        total_nonzero = 0
 
         start = time.perf_counter()
         for _ in range(ROUNDS):
             for probs in probabilities:
                 built = builder(probs, MAX_BITS)
                 checksum += len(built)
+                if output_kind == "matrix":
+                    total_size += built.shape[0] * built.shape[1]
+                    total_nonzero += int(built.sum())
+                else:
+                    total_size += len(built)
+                    total_nonzero += sum(len(rows) for rows in built)
         seconds = time.perf_counter() - start
 
         if checksum == 0:
             raise RuntimeError("benchmark did not build anything")
 
-        times.append(seconds)
+        times.append((seconds, total_size / n_builds, total_nonzero / n_builds))
 
-    seconds = median(times)
+    times.sort(key=lambda item: item[0])
+    seconds, best_avg_size, best_avg_nonzero = times[len(times) // 2]
 
     return {
         "name": name,
         "seconds": seconds,
         "builds_per_second": n_builds / seconds,
         "us_per_build": seconds * 1e6 / n_builds,
+        "avg_size": best_avg_size,
+        "avg_nonzero": best_avg_nonzero,
     }
 
 
-def summarize_matrix(builder, probabilities):
-    total_shape = 0
-    total_ones = 0
+def benchmark_cython(name, builder_many, probabilities):
+    times = []
+    n_builds = len(probabilities) * ROUNDS
 
-    for probs in probabilities:
-        matrix = builder(probs, MAX_BITS)
-        total_shape += matrix.shape[0] * matrix.shape[1]
-        total_ones += int(matrix.sum())
+    for _ in range(REPEATS):
+        start = time.perf_counter()
+        checksum, total_size, total_nonzero = builder_many(
+            probabilities,
+            MAX_BITS,
+            ROUNDS,
+        )
+        seconds = time.perf_counter() - start
 
-    return total_shape / len(probabilities), total_ones / len(probabilities)
+        if checksum == 0:
+            raise RuntimeError("benchmark did not build anything")
 
+        times.append((seconds, total_size / n_builds, total_nonzero / n_builds))
 
-def summarize_rows(builder, probabilities):
-    total_cols = 0
-    total_entries = 0
+    times.sort(key=lambda item: item[0])
+    seconds, avg_size, avg_nonzero = times[len(times) // 2]
 
-    for probs in probabilities:
-        rows_by_col = builder(probs, MAX_BITS)
-        total_cols += len(rows_by_col)
-        total_entries += sum(len(rows) for rows in rows_by_col)
-
-    return total_cols / len(probabilities), total_entries / len(probabilities)
+    return {
+        "name": name,
+        "seconds": seconds,
+        "builds_per_second": n_builds / seconds,
+        "us_per_build": seconds * 1e6 / n_builds,
+        "avg_size": avg_size,
+        "avg_nonzero": avg_nonzero,
+    }
 
 
 numpy_probs, torch_probs = build_probabilities()
 
 CASES = [
-    ("python probability matrix", python_probability_matrix, torch_probs, "matrix"),
-    ("cython probability matrix", cython_probability_matrix, numpy_probs, "matrix"),
-    ("python rows by col", python_rows_by_col, numpy_probs, "rows"),
-    ("cython rows by col", cython_rows_by_col, numpy_probs, "rows"),
+    ("python probability matrix", python_probability_matrix, None, torch_probs, "matrix"),
+    ("cython probability matrix", None, cython_probability_matrix_many, numpy_probs, "matrix"),
+    ("python rows by col", python_rows_by_col, None, numpy_probs, "rows"),
+    ("cython rows by col", None, cython_rows_by_col_many, numpy_probs, "rows"),
 ]
+
+
 def main():
     print(
         f"r=[{R_MIN}, {R_MAX}], r_count={R_COUNT:,}, rounds={ROUNDS:,}, "
@@ -122,16 +139,11 @@ def main():
     print()
 
     results = []
-    for name, builder, probabilities, output_kind in CASES:
-        result = benchmark(name, builder, probabilities)
-        if output_kind == "matrix":
-            avg_size, avg_nonzero = summarize_matrix(builder, probabilities)
-            result["avg_size"] = avg_size
-            result["avg_nonzero"] = avg_nonzero
+    for name, builder, builder_many, probabilities, output_kind in CASES:
+        if builder_many is None:
+            result = benchmark_python(name, builder, probabilities, output_kind)
         else:
-            avg_cols, avg_entries = summarize_rows(builder, probabilities)
-            result["avg_size"] = avg_cols
-            result["avg_nonzero"] = avg_entries
+            result = benchmark_cython(name, builder_many, probabilities)
         results.append(result)
 
     best_seconds = min(result["seconds"] for result in results)

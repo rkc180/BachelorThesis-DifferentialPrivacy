@@ -15,8 +15,8 @@ from cythonImp.BitStream import BitBuffer as CythonBitBuffer
 from cythonImp.buildDiscreteGaussian import build_discrete_gaussian_symmetrical
 from cythonImp.knuthYao import build_probability_matrix as cython_probability_matrix
 from cythonImp.knuthYao import get_rows_by_col as cython_rows_by_col
-from cythonImp.knuthYao import knuth_yao_redraw_many as cython_redraw_matrix_many
-from cythonImp.knuthYao import knuth_yao_redraw_fast_many as cython_redraw_rows_many
+from cythonImp.speedBench import knuth_yao_redraw_many as cython_redraw_matrix_many
+from cythonImp.speedBench import knuth_yao_redraw_fast_many as cython_redraw_rows_many
 from pythonImp.BitBuffer import UnpackedBitBuffer as PythonBitBuffer
 from pythonImp.knuthYao import build_probability_matrix as python_probability_matrix
 from pythonImp.knuthYao import get_rows_by_col as python_rows_by_col
