@@ -1,7 +1,7 @@
 cimport numpy as cnp
 import numpy as np
 from libcpp.vector cimport vector
-from libc.math cimport INFINITY, erf, erfc, sqrt
+from libc.math cimport INFINITY, erf, erfc, floor, sqrt
 
 cdef enum:
     DIR_BOTH = 0
@@ -33,6 +33,46 @@ cpdef build_discrete_gaussian_symmetrical(
     return _build_discrete_gaussian_symmetrical(
         r, mass_threshold, start_k, direction, distribution_scale
     )
+
+
+cpdef build_discrete_gaussian_asymmetrical(
+    double r=0.0,
+    double mass_threshold=0.99,
+    int start_k=0,
+    int direction=DIR_BOTH,
+    double distribution_scale=0.0
+):
+    return _build_discrete_gaussian_asymmetrical(
+        r, mass_threshold, start_k, direction, distribution_scale
+    )
+
+
+cdef tuple _build_discrete_gaussian_asymmetrical(
+    double r=0.0,
+    double mass_threshold=0.99,
+    int start_k=0,
+    int direction=DIR_BOTH,
+    double distribution_scale=0.0
+):
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] outcomes_np
+    cdef cnp.ndarray[cnp.float64_t, ndim=1] probs_np
+    cdef vector[double] outcomes
+    cdef vector[double] probs
+    cdef int last_k
+
+    if direction == DIR_BOTH:
+        last_k = _expand_two_sided_greedy(
+            distribution_scale, r, mass_threshold, outcomes, probs
+        )
+    else:
+        last_k = _expand_one_sided(
+            distribution_scale, r, start_k, direction, mass_threshold, outcomes, probs
+        )
+
+    outcomes_np = _vector_to_ndarray(outcomes)
+    probs_np = _vector_to_ndarray(probs)
+
+    return outcomes_np, probs_np, last_k
 
 
 cdef tuple _build_discrete_gaussian_symmetrical(
@@ -160,6 +200,65 @@ cdef int _expand_two_sided_symmetric(
     _append_tail(outcomes, probabilities, scale, r, k)
 
     return k - 1
+
+
+cdef int _expand_two_sided_greedy(
+    double scale,
+    double r,
+    double mass_threshold,
+    vector[double]& outcomes,
+    vector[double]& probabilities
+):
+    cdef:
+        double cum_prob = 0.0
+        double p, p_left, p_right, neg_tail, pos_tail
+        int mode_k = <int>floor(r + 0.5)
+        int left_k = mode_k - 1
+        int right_k = mode_k + 1
+        int min_k = mode_k
+        int max_k = mode_k
+
+    outcomes.clear()
+    probabilities.clear()
+    outcomes.reserve(128)
+    probabilities.reserve(128)
+
+    p = p_k(scale, r, mode_k)
+    outcomes.push_back(mode_k)
+    probabilities.push_back(p)
+    cum_prob = p
+
+    while cum_prob < mass_threshold:
+        p_left = p_k(scale, r, left_k)
+        p_right = p_k(scale, r, right_k)
+
+        if p_left >= p_right:
+            outcomes.push_back(left_k)
+            probabilities.push_back(p_left)
+            cum_prob += p_left
+            min_k = left_k
+            left_k -= 1
+        else:
+            outcomes.push_back(right_k)
+            probabilities.push_back(p_right)
+            cum_prob += p_right
+            max_k = right_k
+            right_k += 1
+
+    neg_tail = tail_mass_neg(scale, r, -min_k)
+    outcomes.push_back(-INFINITY)
+    probabilities.push_back(neg_tail)
+
+    pos_tail = 1.0 - (cum_prob + neg_tail)
+    if pos_tail < 0.0:
+        pos_tail = 0.0
+
+    outcomes.push_back(INFINITY)
+    probabilities.push_back(pos_tail)
+
+    if -min_k > max_k:
+        return -min_k
+    return max_k
 
 
 cdef inline double p_k(double scale, double r, int k) noexcept nogil:

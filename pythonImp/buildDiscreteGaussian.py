@@ -21,6 +21,77 @@ def build_discrete_gaussian_symmetrical(r, mass_threshold=0.99, start_k=0, direc
     return outcomes, probs, last_k
 
 
+def build_discrete_gaussian_asymmetrical(r, mass_threshold=0.99, start_k=0, direction=DIRECTION_BOTH, distribution_scale=0.0):
+    if direction == DIRECTION_BOTH:
+        outcomes, probs, last_k = expand_two_sided_greedy(
+            distribution_scale, r, mass_threshold
+        )
+    else:
+        outcomes, probs, last_k = expand_one_sided(
+            distribution_scale, r, start_k, direction, mass_threshold
+        )
+
+    return outcomes, probs, last_k
+
+
+def _p_k(scale, r, k):
+    hi = (k - r + 0.5) * scale
+    lo = (k - r - 0.5) * scale
+    inv_sqrt2 = INV_SQRT2
+
+    if lo >= 0.0:
+        p = 0.5 * (math.erfc(lo * inv_sqrt2) - math.erfc(hi * inv_sqrt2))
+    elif hi <= 0.0:
+        p = 0.5 * (math.erfc(-hi * inv_sqrt2) - math.erfc(-lo * inv_sqrt2))
+    else:
+        p = 0.5 * (math.erf(hi * inv_sqrt2) - math.erf(lo * inv_sqrt2))
+
+    return max(0.0, p)
+
+
+def expand_two_sided_greedy(scale, r, mass_threshold):
+    outcomes = []
+    probabilities = []
+
+    mode_k = math.floor(r + 0.5)
+    left_k = mode_k - 1
+    right_k = mode_k + 1
+    min_k = mode_k
+    max_k = mode_k
+
+    p = _p_k(scale, r, mode_k)
+    outcomes.append(mode_k)
+    probabilities.append(p)
+    cum_prob = p
+
+    while cum_prob < mass_threshold:
+        p_left = _p_k(scale, r, left_k)
+        p_right = _p_k(scale, r, right_k)
+
+        if p_left >= p_right:
+            outcomes.append(left_k)
+            probabilities.append(p_left)
+            cum_prob += p_left
+            min_k = left_k
+            left_k -= 1
+        else:
+            outcomes.append(right_k)
+            probabilities.append(p_right)
+            cum_prob += p_right
+            max_k = right_k
+            right_k += 1
+
+    neg_tail = tail_mass_neg_fast_simple(scale, r, -min_k)
+    outcomes.append(-INF)
+    probabilities.append(neg_tail)
+
+    pos_tail = max(0.0, 1.0 - sum(probabilities))
+    outcomes.append(INF)
+    probabilities.append(pos_tail)
+
+    return outcomes, probabilities, max(abs(min_k), abs(max_k))
+
+
 
 def expand_two_sided_symmetric(scale, r, mass_threshold):
     outcomes = []
