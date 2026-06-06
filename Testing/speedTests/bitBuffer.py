@@ -107,44 +107,47 @@ def benchmark(name, buffer_class, next_bit_name, refill_name):
         **refill_result,
     }
 
-
-print(
-    f"bits={N_BITS:,}, warmup={WARMUP_BITS:,}, "
-    f"words_per_batch={WORDS_PER_BATCH:,}, repeats={REPEATS}, "
-    f"refills/repeat={refill_calls_per_repeat():,}"
-)
-print()
-
-results = [benchmark(*case) for case in CASES]
-best_seconds = min(result["seconds"] for result in results)
-
-print(f"{'case':28} {'seconds':>9} {'Mbit/s':>10} {'ns/bit':>10} {'x best':>8} {'mean':>8}")
-print("-" * 80)
-
-for result in sorted(results, key=lambda item: item["seconds"]):
+def main():
     print(
-        f"{result['name']:28} "
-        f"{result['seconds']:9.4f} "
-        f"{result['mbits_per_second']:10.2f} "
-        f"{result['ns_per_bit']:10.2f} "
-        f"{result['seconds'] / best_seconds:8.2f} "
-        f"{result['mean_bit']:8.4f}"
+        f"bits={N_BITS:,}, warmup={WARMUP_BITS:,}, "
+        f"words_per_batch={WORDS_PER_BATCH:,}, repeats={REPEATS}, "
+        f"refills/repeat={refill_calls_per_repeat():,}"
     )
+    print()
 
-print("-" * 80)
-print(f"{'case':28} {'refill sec':>11} {'us/refill':>11} {'us/word':>10}")
-print("-" * 80)
+    results = [benchmark(*case) for case in CASES]
+    best_seconds = min(result["seconds"] for result in results)
 
-for result in sorted(results, key=lambda item: item["us_per_refill"]):
-    print(
-        f"{result['name']:28} "
-        f"{result['refill_seconds']:11.4f} "
-        f"{result['us_per_refill']:11.2f} "
-        f"{result['us_per_word']:10.4f}"
-    )
+    print(f"{'case':28} {'seconds':>9} {'Mbit/s':>10} {'ns/bit':>10} {'x best':>8} {'mean':>8}")
+    print("-" * 80)
 
-print("-" * 80)
-print(f"Cython packed/unpacked next-bit ratio: {results[2]['seconds'] / results[3]['seconds']:.2f}x")
-print(f"Python packed/unpacked next-bit ratio: {results[0]['seconds'] / results[1]['seconds']:.2f}x")
-print(f"Cython packed/unpacked refill ratio: {results[2]['us_per_refill'] / results[3]['us_per_refill']:.2f}x")
-print(f"Python packed/unpacked refill ratio: {results[0]['us_per_refill'] / results[1]['us_per_refill']:.2f}x")
+    for result in sorted(results, key=lambda item: item["seconds"]):
+        print(
+            f"{result['name']:28} "
+            f"{result['seconds']:9.4f} "
+            f"{result['mbits_per_second']:10.2f} "
+            f"{result['ns_per_bit']:10.2f} "
+            f"{result['seconds'] / best_seconds:8.2f} "
+            f"{result['mean_bit']:8.4f}"
+        )
+
+    print("-" * 80)
+    print(f"{'case':28} {'refill sec':>11} {'us/refill':>11} {'us/word':>10}")
+    print("-" * 80)
+
+    for result in sorted(results, key=lambda item: item["us_per_refill"]):
+        print(
+            f"{result['name']:28} "
+            f"{result['refill_seconds']:11.4f} "
+            f"{result['us_per_refill']:11.2f} "
+            f"{result['us_per_word']:10.4f}"
+        )
+
+    print("-" * 80)
+    print(f"Cython packed/unpacked next-bit ratio: {results[2]['seconds'] / results[3]['seconds']:.2f}x")
+    print(f"Python packed/unpacked next-bit ratio: {results[0]['seconds'] / results[1]['seconds']:.2f}x")
+    print(f"Cython packed/unpacked refill ratio: {results[2]['us_per_refill'] / results[3]['us_per_refill']:.2f}x")
+    print(f"Python packed/unpacked refill ratio: {results[0]['us_per_refill'] / results[1]['us_per_refill']:.2f}x")
+
+if __name__ == "__main__":
+    main()

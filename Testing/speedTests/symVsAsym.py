@@ -89,38 +89,42 @@ def benchmark(name, builder, r_values):
 r_values = np.linspace(R_MIN, R_MAX, R_COUNT)
 n_builds = len(r_values) * ROUNDS
 
-print(
-    f"r=[{R_MIN}, {R_MAX}], r_count={R_COUNT:,}, rounds={ROUNDS:,}, "
-    f"builds/repeat={n_builds:,}, repeats={REPEATS}"
-)
-print(
-    f"mass_threshold={MASS_THRESHOLD}, start_k={START_K}, "
-    f"distribution_scale={DISTRIBUTION_SCALE}"
-)
-print()
-
-results = [benchmark(*case, r_values) for case in CASES]
-best_seconds = min(result["seconds"] for result in results)
-
-print(
-    f"{'case':24} {'seconds':>9} {'builds/s':>11} "
-    f"{'us/build':>10} {'x best':>8} {'outcomes':>9} {'prob sum':>9}"
-)
-print("-" * 92)
-
-for result in sorted(results, key=lambda item: item["seconds"]):
+def main():
     print(
-        f"{result['name']:24} "
-        f"{result['seconds']:9.4f} "
-        f"{result['builds_per_second']:11,.2f} "
-        f"{result['us_per_build']:10.2f} "
-        f"{result['seconds'] / best_seconds:8.2f} "
-        f"{result['avg_outcomes']:9.2f} "
-        f"{result['avg_prob_sum']:9.6f}"
+        f"r=[{R_MIN}, {R_MAX}], r_count={R_COUNT:,}, rounds={ROUNDS:,}, "
+        f"builds/repeat={n_builds:,}, repeats={REPEATS}"
     )
+    print(
+        f"mass_threshold={MASS_THRESHOLD}, start_k={START_K}, "
+        f"distribution_scale={DISTRIBUTION_SCALE}"
+    )
+    print()
 
-print("-" * 92)
-print(f"Python asym/sym ratio: {results[1]['seconds'] / results[0]['seconds']:.2f}x")
-print(f"Cython asym/sym ratio: {results[3]['seconds'] / results[2]['seconds']:.2f}x")
-print(f"Symmetrical python/cython ratio: {results[0]['seconds'] / results[2]['seconds']:.2f}x")
-print(f"Asymmetrical python/cython ratio: {results[1]['seconds'] / results[3]['seconds']:.2f}x")
+    results = [benchmark(*case, r_values) for case in CASES]
+    best_seconds = min(result["seconds"] for result in results)
+
+    print(
+        f"{'case':24} {'seconds':>9} {'builds/s':>11} "
+        f"{'us/build':>10} {'x best':>8} {'outcomes':>9} {'prob sum':>9}"
+    )
+    print("-" * 92)
+
+    for result in sorted(results, key=lambda item: item["seconds"]):
+        print(
+            f"{result['name']:24} "
+            f"{result['seconds']:9.4f} "
+            f"{result['builds_per_second']:11,.2f} "
+            f"{result['us_per_build']:10.2f} "
+            f"{result['seconds'] / best_seconds:8.2f} "
+            f"{result['avg_outcomes']:9.2f} "
+            f"{result['avg_prob_sum']:9.6f}"
+        )
+
+    print("-" * 92)
+    print(f"Python asym/sym ratio: {results[1]['seconds'] / results[0]['seconds']:.2f}x")
+    print(f"Cython asym/sym ratio: {results[3]['seconds'] / results[2]['seconds']:.2f}x")
+    print(f"Symmetrical python/cython ratio: {results[0]['seconds'] / results[2]['seconds']:.2f}x")
+    print(f"Asymmetrical python/cython ratio: {results[1]['seconds'] / results[3]['seconds']:.2f}x")
+
+if __name__ == "__main__":
+    main()

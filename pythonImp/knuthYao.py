@@ -12,7 +12,7 @@ def build_probability_matrix(probs: torch.tensor, max_bits = 64):
     
     for j in range(max_bits):
         p *= 2
-        bits = torch.tensor(1 if p >= 1.0 else 0, dtype=torch.int8)
+        bits = (p >= 1.0).to(torch.int8)
         matrix[j] = bits
         p -= bits
 
