@@ -26,24 +26,18 @@ class BitBuffer:
         if self.trace:
             t0 = time.perf_counter_ns()
 
+        words = torch.empty(
+            self.words_per_batch,
+            dtype=torch.int64,
+            device=self.device,
+        )
+        # words.random_(generator=self.gen)
+        words.random_(torch.iinfo(torch.int64).min, to=None, generator=self.gen)
+
         if self.use_gpu:
-            arr = torch.randint(
-                low=-2**63,
-                high=2**63 - 1,
-                size=(self.words_per_batch,),
-                device="cuda",
-                dtype=torch.int64,
-                generator=self.gen
-            ).cpu() # move to CPU for fast access when sampling (since knuth yao is on CPU)
+            arr = words.cpu()
         else:
-            arr = torch.randint(
-                low=-2**63,
-                high=2**63 - 1,
-                size=(self.words_per_batch,),
-                device="cpu",
-                dtype=torch.int64,
-                generator=self.gen
-            )
+            arr = words
 
         self.cpu_words = arr
         self.word_idx = 0
