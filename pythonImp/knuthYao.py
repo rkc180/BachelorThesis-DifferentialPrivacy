@@ -35,36 +35,6 @@ def get_rows_by_col(probabilities, max_bits=64):
     return rows_by_col
 
 
-
-def get_rows_by_col_integer_quant(probabilities, max_bits=32):  
-    probs = np.asarray(probabilities, dtype=np.float64)
-    # probs = np.maximum(probs, 0.0)
-    # probs = probs / probs.sum()
-
-    Q = 1 << max_bits
-
-    raw = probs * Q
-    weights = np.floor(raw).astype(np.int64)
-
-    missing = Q - int(weights.sum())
-    remainders = raw - weights
-
-    # Give the missing integer units to the largest remainders.
-    order = np.argsort(remainders)[::-1]
-    weights[order[:missing]] += 1
-
-
-    rows_by_col = []
-    for col in range(max_bits):
-        shift = max_bits - 1 - col
-        bits = (weights >> shift) & 1
-        rows = tuple(np.flatnonzero(bits)[::-1].tolist())
-        rows_by_col.append(rows)
-        
-
-    rows_by_col = tuple(rows_by_col)
-    return rows_by_col
-
 # This is the original version of knuth_yao_redraw, included for benchmarking against the optimized versions above
 def knuth_yao_redraw(bit_buffer, probability_matrix: torch.tensor):
     cols = probability_matrix.shape[0]
@@ -99,6 +69,7 @@ def knuth_yao_redraw_fast(bit_buffer, rows_by_col): # Faster than redraw_fast_in
                 return rows[d]
 
             d -= m
+
 
 
 def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col): # Faster than redraw_fast if called many times
