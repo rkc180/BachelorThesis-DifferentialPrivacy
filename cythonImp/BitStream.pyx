@@ -59,7 +59,7 @@ cdef class BitBuffer:
 
             self.current_word = self.words_ptr[self.word_idx]
             self.word_idx += 1
-            self.bits_left = 63
+            self.bits_left = 64
 
         cdef int bit = self.current_word & 1
         self.current_word >>= 1

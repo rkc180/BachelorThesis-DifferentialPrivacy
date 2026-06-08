@@ -1,5 +1,4 @@
 import gc
-import math
 from pathlib import Path
 import argparse
 import warnings
@@ -47,7 +46,17 @@ plt.rcParams.update(FONT_CONFIG)
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--plot", action="store_true", default=False)
+    parser.add_argument(
+        "--plot",
+        action="store_true",
+        help="Plot the most recent plot_data file",
+    )
+
+    parser.add_argument(
+        "--plot-lots",
+        action="store_true",
+        help="Plot all lot-size datasets with common x-axis limits",
+    )
     return parser.parse_args()
 
 warnings.filterwarnings(
@@ -491,14 +500,23 @@ def run_config(config: BenchmarkConfig, device) -> None:
 
     return result
 
-def print_plot(x, y, timestamp, xlim = None):
+def print_plot(x, y, timestamp, use_lot=False, lot_size=0, xlim=None, print_line=False):
     output_dir = Path("results/alpha_plot")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     plt.figure(figsize=(8, 5))
     plt.plot(x, y, marker="o", color="#901a1e")
 
-    plt.xlabel(r"$\frac{\alpha \cdot L}{\sigma \cdot C}$")
+    if use_lot:
+        alpha_expr = r"$\frac{\alpha}{z \cdot C \cdot L}$"
+        title_expr = r"Test accuracy as a function of $\frac{\alpha}{z \cdot C \cdot L}$"
+        name_suffix = f"alpha_over_z_C_L"
+    else:
+        alpha_expr = r"$\frac{\alpha}{z \cdot C}$"
+        title_expr = r"Test accuracy as a function of $\frac{\alpha}{z \cdot C}$"
+        name_suffix = "alpha_over_z_C"
+
+    plt.xlabel(alpha_expr)
     plt.ylabel("Test accuracy")
     plt.ylim(0, 1)
     plt.yticks([i / 10 for i in range(11)])
@@ -509,23 +527,46 @@ def print_plot(x, y, timestamp, xlim = None):
         plt.xlim(-0.005, max(x) + 0.1)
 
     plt.title(
-        r"Test accuracy as a function of $\frac{\alpha \cdot L}{\sigma \cdot C}$",
+        title_expr,
         pad = 8
     )   
 
     plt.grid(True)
+
+    if lot_size > 0:
+        plt.text(
+            0.965,
+            0.965,
+            f"Lot size (L) = {lot_size}",
+            transform=plt.gca().transAxes,
+            va="top",
+            ha="right",
+            multialignment="left",
+            fontsize=10.5,
+            linespacing=1.35,
+            bbox={
+                "boxstyle": "round,pad=0.5",
+                "facecolor": "#ffffff",
+                "edgecolor": "#d1d5db",
+                "linewidth": 0.9,
+                "alpha": 0.94,
+            },
+        )
+
     plt.tight_layout()
+    if print_line:
+        plt.axvline(x=0.0066326530612, color="#2563eb", linestyle="--", linewidth=1)
 
     if xlim is not None:
         plt.savefig(
-                output_dir / f"accuracy_vs_alpha_lot_size_over_sigma_norm_{timestamp}_trunc_0_{xlim:g}.png",
-                dpi=600,
-                bbox_inches="tight",
-                pad_inches=0.04,
-            )
+            output_dir / f"lot={lot_size}_accuracy_vs_{name_suffix}_{timestamp}_trunc_0_{xlim:g}.png",
+            dpi=600,
+            bbox_inches="tight",
+            pad_inches=0.04,
+        )
     else:
         plt.savefig(
-            output_dir / f"accuracy_vs_alpha_lot_size_over_sigma_norm_{timestamp}.png",
+            output_dir / f"lot={lot_size}_accuracy_vs_{name_suffix}_{timestamp}.png",
             dpi=600,
             bbox_inches="tight",
             pad_inches=0.04,
@@ -535,23 +576,148 @@ def print_plot(x, y, timestamp, xlim = None):
 if __name__ == "__main__":
     args = parse_args()
 
-    if args.plot:
+    if args.plot_lots:
+        plot_data_files = sorted(
+            Path("results/alpha_plot").glob("lot=*plot_data_*.json")
+        )
+
+        if not plot_data_files:
+            raise FileNotFoundError("No plot data files found")
+        global_max_x = 0
+        global_max_x_lot = 0
+
+        # Determine common x-axis limits
+        for plot_data_file in plot_data_files:
+            with plot_data_file.open() as f:
+                data = json.load(f)
+
+            x = [
+                d["alpha"] / (
+                    d["noise_multiplier"]
+                    * d["norm"]
+                )
+                for d in data
+            ]
+
+            x_lot = [
+                d["alpha"] / (
+                    d["noise_multiplier"]
+                    * d["norm"]
+                    * d.get("lot_size", 1)
+                )
+                for d in data
+            ]
+
+            global_max_x = max(global_max_x, max(x))
+            global_max_x_lot = max(global_max_x_lot, max(x_lot))
+
+        zoom_xlim = 0.03 * global_max_x
+        zoom_xlim_lot = 0.02 * global_max_x_lot
+
+        # generate plots
+        for plot_data_file in plot_data_files:
+
+            timestamp = plot_data_file.stem.split("plot_data_", 1)[1]
+
+            with plot_data_file.open() as f:
+                data = json.load(f)
+
+            pairs = sorted(
+                (
+                    d["alpha"] / (
+                        d["noise_multiplier"]
+                        * d["norm"]
+                    ),
+                    d["test_accuracy"],
+                )
+                for d in data
+            )
+
+            pairs_with_lot = sorted(
+                (
+                    d["alpha"] / (
+                        d["noise_multiplier"]
+                        * d["norm"]
+                        * d.get("lot_size", 1)
+                    ),
+                    d["test_accuracy"],
+                )
+                for d in data
+            )
+
+            x, y = zip(*pairs)
+            x_lot, y_lot = zip(*pairs_with_lot)
+
+            lot_size = data[0].get("lot_size", 0)
+
+            print_plot(
+                x, y,
+                timestamp=timestamp,
+                use_lot=False,
+                lot_size=lot_size,
+                xlim=1.05 * global_max_x,
+            )
+
+            print_plot(
+                x_lot, y_lot,
+                timestamp=timestamp,
+                use_lot=True,
+                lot_size=lot_size,
+                xlim=1.05 * global_max_x_lot,
+            )
+
+            print_plot(
+                x, y,
+                timestamp=timestamp,
+                use_lot=False,
+                lot_size=lot_size,
+                xlim=zoom_xlim,
+            )
+
+            print_plot(
+                x_lot, y_lot,
+                timestamp=timestamp,
+                use_lot=True,
+                lot_size=lot_size,
+                xlim=zoom_xlim_lot,
+                print_line=True,
+            )
+        
+
+    elif args.plot:
+        plot_data_file: Path
         print("Plotting mode: looking for latest plot_data_*.json file in results/alpha_plot...")
         plot_data_files = list(Path("results/alpha_plot").glob("plot_data_*.json"))
 
         if not plot_data_files:
-            raise FileNotFoundError("No plot_data_*.json files found, please run without --plot to generate data")
+            raise FileNotFoundError("No plot_data_*.json files found, please run without --plot to generate data or --file to specify a data file")
+        
+        plot_data_file = max(plot_data_files, key=lambda path: path.stat().st_mtime)
+        
+        timestamp = plot_data_file.stem.split("plot_data_", 1)[1]
 
-        latest_file = max(plot_data_files, key=lambda path: path.stat().st_mtime)
-        timestamp = latest_file.stem.removeprefix("plot_data_")
-
-        with latest_file.open() as f:
+        with plot_data_file.open() as f:
             data = json.load(f)
             pairs = sorted(
                 [
                     (
-                        (d["alpha"] * d.get("lot_size", 600))
-                        / (d["noise_multiplier"] * d["norm"]),
+                        d["alpha"] / (
+                            d["noise_multiplier"]
+                            * d["norm"]
+                        ),
+                        d["test_accuracy"],
+                    )
+                    for d in data
+                ]
+            )
+            pairs_with_lot = sorted(
+                [
+                    (
+                        d["alpha"] / (
+                            d["noise_multiplier"]
+                            * d["norm"]
+                            * d.get("lot_size", 1)
+                        ),
                         d["test_accuracy"],
                     )
                     for d in data
@@ -559,10 +725,17 @@ if __name__ == "__main__":
             )
 
             x, y = zip(*pairs)
+            x_lot, y_lot = zip(*pairs_with_lot)
 
-            lot_size = data[0].get("lot_size", 600)
-            print_plot(x, y, timestamp=timestamp, xlim=0.4 * lot_size * lot_size)
-            print_plot(x, y, timestamp=timestamp, xlim=0.02 * lot_size * lot_size)
+            lot_size = data[0].get("lot_size", 0)
+
+            max_x = max(x)
+            max_x_lot = max(x_lot)
+
+            print_plot(x, y, timestamp=timestamp, use_lot=False, lot_size=lot_size, xlim=max_x * 1.05)
+            print_plot(x_lot, y_lot, timestamp=timestamp, use_lot=True, lot_size=lot_size, xlim=max_x_lot * 1.05)
+            print_plot(x, y, timestamp=timestamp, use_lot=False, lot_size=lot_size, xlim=0.05 * max_x)
+            print_plot(x_lot, y_lot, timestamp=timestamp, use_lot=True, lot_size=lot_size, xlim=0.05 * max_x_lot)
    
     else:
         configs = []
@@ -570,7 +743,7 @@ if __name__ == "__main__":
         for alpha in alphas_to_test:
             train_subset_size = 60000
             configs.append(BenchmarkConfig(
-                lot_size=60,               
+                lot_size=60, # Vary this to see the effect of lot size on the relationship between alpha and accuracy
                 physical_batch_size=60,    # memory/computation batch size
                 train_subset_size=train_subset_size,
                 test_subset_size=10000,
@@ -592,6 +765,3 @@ if __name__ == "__main__":
             result = run_config(config, device=cuda_device)
             results.append(result)
         save_results(results, f"results/alpha_plot/plot_data_{dt.now().strftime('%Y%m%d_%H%M%S')}.json")
-
-
-    # here add run over lot size
