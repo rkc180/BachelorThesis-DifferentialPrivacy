@@ -4,17 +4,16 @@ import torchcsprng as csprng
 import time
 import numpy as np
 
-def build_probability_matrix(probs: torch.tensor, max_bits = 64):
-    n = probs.shape[0]
-    matrix = torch.zeros((max_bits, n), dtype=torch.int8)
+def build_probability_matrix(probs, max_bits=64):
+    p = np.asarray(probs, dtype=np.float64).copy()
+    n = p.shape[0]
+    matrix = np.zeros((max_bits, n), dtype=np.int8)
 
-    p = probs.clone()
-    
     for j in range(max_bits):
-        p *= 2
-        bits = (p >= 1.0).to(torch.int8)
+        p *= 2.0
+        bits = (p >= 1.0)
         matrix[j] = bits
-        p -= bits
+        p -= bits.astype(np.float64)
 
     return matrix
 
