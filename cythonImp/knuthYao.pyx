@@ -20,7 +20,7 @@ cdef int _knuth_yao_redraw_fast(
     while True:
         d = 0
         for col in range(num_cols):
-            d = (d << 1) | bitbuf.next_bit()
+            d = (d << 1) | (1-bitbuf.next_bit())
 
             col_size = <uint64_t>rows_by_col[col].size()
 
@@ -44,7 +44,7 @@ cdef int _knuth_yao_redraw(
         d = 0
 
         for col in range(cols):
-            d = (d << 1) | bitbuf.next_bit()
+            d = (d << 1) | (1 - bitbuf.next_bit())
 
             for row in range(rows - 1, -1, -1):
                 if probability_matrix[col, row] != 0:

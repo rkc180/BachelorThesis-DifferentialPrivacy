@@ -47,7 +47,7 @@ def knuth_yao_redraw(bit_buffer, probability_matrix: torch.tensor):
 
         for col in range(cols):
             r = bit_buffer.next_bit()
-            d = 2 * d + r
+            d = 2 * d + (1 - r)
 
             for row in range(rows - 1, -1, -1):
                 d -= probability_matrix[col, row]
@@ -62,7 +62,7 @@ def knuth_yao_redraw_fast(bit_buffer, rows_by_col): # Faster than redraw_fast_in
         d = 0
 
         for rows in rows_by_col:
-            d = (d << 1) | next_bit()
+            d = (d << 1) | (1-next_bit())
 
             m = len(rows)
             if d < m:
@@ -93,7 +93,7 @@ def knuth_yao_redraw_fast_inlined(bit_buffer, rows_by_col): # Faster than redraw
             bit_idx += 1
             bits_used += 1
 
-            d = (d << 1) | bit
+            d = (d << 1) | (1 - bit)
 
             m = len(row)
             if d < m:
