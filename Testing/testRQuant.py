@@ -40,7 +40,7 @@ NUM_ERRORS = 20
 
 ALPHA = 16
 OUTPUT_DIR = Path("results/testR")
-OUTPUT_BASENAME = "worst_case_cdfs"
+OUTPUT_BASENAME = "worst_case_tv_distance"
 OUTPUT_PDF_PATH = OUTPUT_DIR / f"{OUTPUT_BASENAME}.pdf"
 OUTPUT_PNG_PATH = OUTPUT_DIR / f"{OUTPUT_BASENAME}.png"
 FIGURE_SIZE = (6.7, 4.27)
@@ -85,24 +85,16 @@ def build_sum_cdf(alpha: float, r: float, num_errors: int, support_r=None):
     return sum_values, sum_probs, sum_cdf
 
 
-def step_cdf(values: np.ndarray, cdf: np.ndarray, xs: np.ndarray) -> np.ndarray:
-    """Evaluate a step CDF at arbitrary x values."""
-    idx = np.searchsorted(values, xs, side="right")
-    out = np.zeros_like(xs, dtype=float)
-    mask = idx > 0
-    out[mask] = cdf[idx[mask] - 1]
-    return out
-
-
-def compare_cdfs(values_a, cdf_a, values_b, cdf_b):
-    """Return max and mean absolute deviation between two step CDFs."""
+def total_variation_distance(values_a, probs_a, values_b, probs_b):
     xs = np.union1d(values_a, values_b)
 
-    a = step_cdf(values_a, cdf_a, xs)
-    b = step_cdf(values_b, cdf_b, xs)
+    a = np.zeros_like(xs, dtype=float)
+    b = np.zeros_like(xs, dtype=float)
 
-    dev = np.abs(a - b)
-    return dev.max()
+    a[np.searchsorted(xs, values_a)] = probs_a
+    b[np.searchsorted(xs, values_b)] = probs_b
+
+    return 0.5 * np.sum(np.abs(a - b))
 
 
 def discretization_error(values, cdf, noise_variance, num_errors):
@@ -120,10 +112,15 @@ def discretization_error(values, cdf, noise_variance, num_errors):
 def analyze_r(alpha, r, noise_variance, num_errors):
     rq = quantize_r(r)
 
-    values_true, _, cdf_true = build_sum_cdf(alpha, r, num_errors)
-    values_quant, _, cdf_quant = build_sum_cdf(alpha, rq, num_errors, support_r=r)
+    values_true, probs_true, cdf_true = build_sum_cdf(alpha, r, num_errors)
+    values_quant, probs_quant, cdf_quant = build_sum_cdf(alpha, rq, num_errors, support_r=r)
 
-    max_dev = compare_cdfs(values_true, cdf_true, values_quant, cdf_quant)
+    tv_distance = total_variation_distance(
+        values_true,
+        probs_true,
+        values_quant,
+        probs_quant,
+    )
     disc_err = discretization_error(values_true, cdf_true, noise_variance, num_errors)
     disc_err_quant = discretization_error(values_quant, cdf_quant, noise_variance, num_errors)
 
@@ -134,7 +131,7 @@ def analyze_r(alpha, r, noise_variance, num_errors):
         "cdf_true": cdf_true,
         "values_quant": values_quant,
         "cdf_quant": cdf_quant,
-        "max_dev": max_dev,
+        "tv_distance": tv_distance,
         "disc_err": disc_err,
         "disc_err_quant": disc_err_quant,
     }
@@ -142,11 +139,11 @@ rs = np.linspace(R_MIN, R_MAX, R_NUM)
 
 results = [analyze_r(ALPHA, r, NOISE_VARIANCE, NUM_ERRORS) for r in rs]
 
-max_devs = np.array([x["max_dev"] for x in results])
+tv_distances = np.array([x["tv_distance"] for x in results])
 disc_errors = np.array([x["disc_err"] for x in results])
 disc_errors_quant = np.array([x["disc_err_quant"] for x in results])
 
-worst_idx = np.argmax(max_devs)
+worst_idx = np.argmax(tv_distances)
 r_star = rs[worst_idx]
 rq_star = quantize_r(r_star)
 
@@ -167,7 +164,7 @@ ax.plot(x, gaussian_cdf, color="#111827", linestyle="--", linewidth=2.2, label=r
 ax.set_xlabel("Summed error")
 ax.set_xlim(-50, 50)
 ax.set_ylabel("Cumulative probability")
-ax.set_title(r"Maximum deviation from quantizing $r$")
+ax.set_title(r"Maximum total variation distance from quantizing $r$")
 ax.grid(alpha=0.24)
 
 legend = ax.legend(loc="upper left", framealpha=0.94, fancybox=True)
@@ -210,6 +207,6 @@ plt.close(fig)
 print(f"Saved PDF plot to {OUTPUT_PDF_PATH.resolve()}")
 print(f"Saved PNG plot to {OUTPUT_PNG_PATH.resolve()}")
 print("Worst discretization error from continuous r in mechanism to real gaussian:", disc_errors.max())
-print("Worst quantization error from discrete r to continuous r :", max_devs.max())
-print("Worst-case quantization error from discrete r to continous Gaussian:", disc_errors_quant.max())
-print("Worst-case ratio:", np.max(max_devs / disc_errors))
+print("Worst total variation distance from quantized r to continuous r:", tv_distances.max())
+print("Worst-case quantization error from quantized r to continuous Gaussian:", disc_errors_quant.max())
+print("Worst-case TV/discretization ratio:", np.max(tv_distances / disc_errors))

@@ -1,5 +1,4 @@
 import numpy as np
-from scipy.stats import norm
 
 from cythonImp.buildDiscreteGaussian import build_discrete_gaussian_symmetrical
 from grid_params import R_MIN, R_MAX, R_NUM
@@ -50,29 +49,19 @@ def build_sum_distribution(r, support_r):
     )
 
     sum_values = (sum_ks - NUM_ERRORS * support_r) * ALPHA
-    sum_cdf = np.cumsum(sum_probs)
-
-    return sum_values, sum_cdf
+    return sum_values, sum_probs
 
 
-def cdf_at(values, cdf, xs):
-    idx = np.searchsorted(values, xs, side="right")
-
-    out = np.zeros_like(xs, dtype=float)
-
-    mask = idx > 0
-    out[mask] = cdf[idx[mask] - 1]
-
-    return out
-
-
-def max_cdf_difference(values_a, cdf_a, values_b, cdf_b):
+def total_variation_distance(values_a, probs_a, values_b, probs_b):
     xs = np.union1d(values_a, values_b)
 
-    a = cdf_at(values_a, cdf_a, xs)
-    b = cdf_at(values_b, cdf_b, xs)
+    a = np.zeros_like(xs, dtype=float)
+    b = np.zeros_like(xs, dtype=float)
 
-    return np.max(np.abs(a - b))
+    a[np.searchsorted(xs, values_a)] = probs_a
+    b[np.searchsorted(xs, values_b)] = probs_b
+
+    return 0.5 * np.sum(np.abs(a - b))
 
 
 def test_r_quantization_error_bound():
@@ -83,25 +72,26 @@ def test_r_quantization_error_bound():
     for r in rs:
         rq = quantize_r(r)
 
-        values_true, cdf_true = build_sum_distribution(
+        values_true, probs_true = build_sum_distribution(
             r,
             support_r=r,
         )
 
-        values_quant, cdf_quant = build_sum_distribution(
+        values_quant, probs_quant = build_sum_distribution(
             rq,
             support_r=r,
         )
 
-        error = max_cdf_difference(
+        error = total_variation_distance(
             values_true,
-            cdf_true,
+            probs_true,
             values_quant,
-            cdf_quant,
+            probs_quant,
         )
 
         worst_error = max(worst_error, error)
 
-    assert worst_error < 0.015, (
-        f"Worst quantization error was {worst_error}"
+    assert worst_error <0.015, (
+        f"Worst quantization error was {worst_error} "
+        "(total variation distance)"
     )
