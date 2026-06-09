@@ -68,8 +68,8 @@ To switch between Python and Cython you need to change the function call in `Opa
 
 To run the correctness tests, you can use `pytest` from the root directory to execute all tests in the `Testing/automatic/` directory:
 
-To run the speed benchmarks, you can execute the scripts in the `Testing/speedTests/` directory, either one by one or the aggregate `run_all_speed_tests.py`, which will generate performance data and plots comparing different configurations. They can be run with:
+To run the speed benchmarks, you can execute the scripts in the `Testing/speedTests/` directory, either one by one or the aggregate `runAllSpeedTests.py`, which will generate performance data and plots comparing different configurations. They can be run with:
 
 ```bash
-python -m Testing.speedTests.run_all_speed_tests
+python -m Testing.speedTests.runAllSpeedTests
 ```
