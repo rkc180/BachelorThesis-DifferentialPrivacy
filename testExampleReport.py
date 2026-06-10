@@ -19,7 +19,7 @@ FONT_CONFIG = {
     "axes.labelsize": 13,
     "xtick.labelsize": 11,
     "ytick.labelsize": 11,
-    "legend.fontsize": 10.5,
+    "legend.fontsize": 10.0,
     "pdf.fonttype": 42,
     "ps.fonttype": 42,
     "savefig.dpi": 600,
@@ -41,7 +41,7 @@ BASE_DATASET = [
     ("Simon", 100),
 ]
 
-EPSILON = 4.0
+EPSILON = 0.8
 DELTA = 1e-5
 AGE_MIN = 0
 AGE_MAX = 100
@@ -53,8 +53,8 @@ OUTPUT_PNG_PATH = OUTPUT_DIR / f"{OUTPUT_BASENAME}.png"
 SNAPPED_OUTPUT_BASENAME = "GAUSSexample_postprocessed"
 SNAPPED_OUTPUT_PDF_PATH = OUTPUT_DIR / f"{SNAPPED_OUTPUT_BASENAME}.pdf"
 SNAPPED_OUTPUT_PNG_PATH = OUTPUT_DIR / f"{SNAPPED_OUTPUT_BASENAME}.png"
-X_AXIS_MIN = 45.5
-X_AXIS_MAX = 54.5
+X_AXIS_MIN = 35
+X_AXIS_MAX = 65
 SNAPPED_X_AXIS_MIN = 44.6
 SNAPPED_X_AXIS_MAX = 56.6
 FIGURE_SIZE = (6.7, 4.27)
@@ -153,10 +153,10 @@ def plot_gaussian_mechanism(
     full_density = gaussian_pdf(x, full_average, noise_std)
     neighbor_density = gaussian_pdf(x, neighbor_average, noise_std)
 
-    ax.plot(x, full_density, color="#2563eb", linewidth=2.8, label=rf"Density of $\mathcal{{M}}(X)$ ($n={full_count}$)")
+    ax.plot(x, full_density, color="#2563eb", linewidth=2.8, label=rf"CDF of $\mathcal{{M}}(X)$ ($n={full_count}$)")
     ax.fill_between(x, full_density, color="#2563eb", alpha=0.16)
 
-    ax.plot(x, neighbor_density, color="#901a1e", linewidth=2.8, label=rf"Density of $\mathcal{{M}}(X')$  ($n={neighbor_count}$)")
+    ax.plot(x, neighbor_density, color="#901a1e", linewidth=2.8, label=rf"CDF of $\mathcal{{M}}(X')$  ($n={neighbor_count}$)")
     ax.fill_between(x, neighbor_density, color="#901a1e", alpha=0.16)
 
     full_average_peak = gaussian_pdf(np.array([full_average]), full_average, noise_std)[0]
@@ -164,9 +164,9 @@ def plot_gaussian_mechanism(
 
     ax.vlines(x=full_average, ymin=0, ymax=full_average_peak, color="#2563eb", linestyle=":", linewidth=2.4, label=rf"$f(X)={full_average:.2f}$")
     ax.vlines(x=neighbor_average, ymin=0, ymax=neighbor_average_peak, color="#901a1e", linestyle=":", linewidth=2.4, label=rf"$f(X')={neighbor_average:.2f}$")
-    ax.set_title("Gaussian Mechanism Density for Neighboring Datasets")
+    ax.set_title("Gaussian Mechanism CDF for Neighboring Datasets")
     ax.set_xlabel("Age")
-    ax.set_ylabel("Output probability density")
+    ax.set_ylabel("Output CDF")
     ax.set_xlim(X_AXIS_MIN, X_AXIS_MAX)
     ax.set_ylim(bottom=0)
     ax.grid(alpha=0.24)

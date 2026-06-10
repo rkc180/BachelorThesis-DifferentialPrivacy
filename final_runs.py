@@ -509,25 +509,25 @@ def build_model_configurations(
     words_per_batch: int,
 ) -> list[BenchmarkCase]:
     cases = [
-        # BenchmarkCase( # Hardcode non-snapped cases using normal PRNG and CSPRNG for comparison
-        #     label="Gaussian using PRNG",
-        #     use_snapped=False,
-        #     device=device,
-        #     secure_mode=False,
-        # ),
+        BenchmarkCase( # Hardcode non-snapped cases using normal PRNG and CSPRNG for comparison
+            label="Gaussian using PRNG",
+            use_snapped=False,
+            device=device,
+            secure_mode=False,
+        ),
         # BenchmarkCase(
         #     label="Gaussian using CSPRNG",
         #     use_snapped=False,
         #     device=device,
         #     secure_mode=True,
         # ),
-        BenchmarkCase(
-                    label=f"Snapped using CSPRNG, sampling workers={workers}, buffer words={words_per_batch}",
-                    use_snapped=True,   
-                    device=device,
-                    snapped_parallel_workers=workers,
-                    snapped_words_per_batch=words_per_batch,
-        )
+        # BenchmarkCase(
+        #             label=f"Snapped using CSPRNG, sampling workers={workers}, buffer words={words_per_batch}",
+        #             use_snapped=True,   
+        #             device=device,
+        #             snapped_parallel_workers=workers,
+        #             snapped_words_per_batch=words_per_batch,
+        # )
     ]
     return cases
 
