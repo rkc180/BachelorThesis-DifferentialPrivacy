@@ -1,6 +1,6 @@
 # Dithered Quantization for Reducing Cryptographically Secure Pseudorandom Number Generation Overhead in Differential Privacy
 
-A research project investigating the use of dithered quantization to reduce the overhead of cryptographically secure random number generation in differentially private machine learning.
+A project investigating the use of dithered quantization to reduce the overhead of cryptographically secure random number generation in differentially private machine learning.
 
 ## Overview
 
