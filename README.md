@@ -88,7 +88,7 @@ flowchart TD
 ├── compareSpeedParameters.py    # Sampling worker and buffer-size benchmarks
 ├── final_alpha_plot.py          # Alpha and accuracy experiments and plots
 ├── testExampleReport.py         # Example figures used in the thesis
-└── README.md                   # Project documentation
+└── README.md                    # Project documentation
 ```
 
 ## Getting Started
