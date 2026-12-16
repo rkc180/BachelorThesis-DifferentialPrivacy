@@ -10,7 +10,7 @@ The project investigates whether the Dithered Gaussian mechanism can reduce the 
 
 We implement the mechanism in Python and Cython/C++, develop an improved Knuth–Yao sampling algorithm using a compressed probability matrix, and integrate the mechanism into Opacus' implementation of differentially private stochastic gradient descent (DP-SGD). Experiments on MNIST evaluate runtime, random-bit consumption, and model accuracy against the standard Gaussian mechanism.
 
-The Cython implementation reduced the measured training-step overhead relative to the standard Gaussian mechanism with a non-cryptographic PRNG from 59% to 3% on CPU and from 39% to 19% on GPU. However, the probability approximations used in the implementation weaken the privacy guarantee; this repository is a research prototype, not a production-ready privacy mechanism.
+The Cython implementation reduced the measured training-step overhead relative to the standard Gaussian mechanism with a non-cryptographic PRNG from 59% to 3% on CPU and from 39% to 19% on GPU. However, the probability approximations and the caching mechanism used in the implementation weaken the privacy guarantee.
 
 ## Table of Contents
 
