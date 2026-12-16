@@ -332,9 +332,9 @@ A sweep of 39 quantization spacings in the range [1, 768], with lot sizes of 60,
 
 The ideal Dithered Gaussian mechanism preserves the Gaussian mechanism's differential privacy guarantee through post-processing. The practical implementation, however, samples from an approximation of the intended distribution because of floating-point errors, truncation of probability representations, resampling, and discretization for caching. These errors require an additional contribution to $\delta$ to establish a valid privacy guarantee.
 
-The unchanged Opacus accountant reported $\varepsilon \approx 1.67$ at $\delta = 10^{-7}$ for the main runs, but this is the nominal accounting result and does not establish an equivalent guarantee for the approximate sampler. The thesis also discusses the additional privacy cost of tuning $\alpha$ when performed on private data. The implementation is intended for research and benchmarking, not deployment with sensitive data without further privacy analysis.
+The unchanged Opacus accountant reported $\varepsilon \approx 1.67$ at $\delta = 10^{-7}$ for the main runs, but this is the nominal accounting result and does not establish an equivalent guarantee for the approximate sampler. The thesis also discusses the additional privacy cost of tuning $\alpha$ when performed on private data. The implementation is not intended for deployment with sensitive data without further privacy analysis.
 
-The runtime and accuracy values above are the original thesis measurements; they may vary with hardware, software versions, and randomness during training.
+The runtime and accuracy values above are the original thesis measurements. They may vary with hardware, software versions, and randomness during training.
 
 ## Authors
 
