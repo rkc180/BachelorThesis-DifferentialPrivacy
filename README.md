@@ -24,16 +24,15 @@ The repository includes Python and Cython/C++ implementations of the mechanism, 
 
 ## Features
 
-- **Dithered Gaussian Mechanism** – Noise generation using dithered quantization to reduce cryptographically secure random-bit consumption.
-- **Standard Gaussian Mechanism** – Reference mechanism for comparative experiments.
-- **Python and Cython Implementations** – Alternative implementations for investigating computational performance.
-- **Differentially Private Training** – Integration with Opacus for training neural networks with differentially private noise generation.
-- **Cryptographically Secure Randomness** – Secure pseudorandom number generation using `torchcsprng`.
-- **Randomness–Accuracy Trade-off** – Experiments investigating the effect of the parameter alpha on accuracy.
+- **Mechanism Implementation** – Python and Cython implementations of the Dithered Gaussian mechanism to investigate computational performance.
+- **DP-SGD Integration** – Integration of the Dithered Gaussian mechanism into Opacus' implementation of differentially private stochastic gradient descent (DP-SGD).
+- **Secure Randomness Generation** – Cryptographically secure pseudorandom number generation using torchcsprng.
+- **Comparative Evaluation** – Comparison of the Dithered Gaussian and standard Gaussian mechanisms in terms of runtime, randomness consumption, and model accuracy.
+- **Parameter Analysis** – Investigation of the impact of the quantization parameter alpha on randomness consumption and model accuracy.
 - **Performance Benchmarking** – Evaluation of sampling performance, bit-buffer sizes, and sampling worker configurations.
-- **MNIST Experiments** – Comparison of the two mechanisms in a machine learning training setting.
+- **MNIST Experiments** – End-to-end evaluation of both mechanisms during differentially private neural network training.
 - **Correctness Testing** – Automated tests for the core algorithms using pytest.
-- **Reproducibility** – Scripts for reproducing experiments and generating benchmark data and plots.
+- **Reproducibility** – Scripts for reproducing experiments, benchmarks, and figures.
 
 ## Tech Stack
 
