@@ -84,7 +84,6 @@ The Python and Cython/C++ backends implement the same mechanism using different 
 │   └── speedTests/              # Sampling and bit-buffer performance benchmarks
 │       └── runAllSpeedTests.py  # Aggregate speed benchmark runner
 ├── results/                     # Generated benchmark results and plot data
-├── data/                        # MNIST data, downloaded when needed
 ├── networkCommon.py             # Shared MNIST model, data loading, and evaluation helpers
 ├── OpacusConnect.py             # Integration of the mechanism with Opacus
 ├── opacusPYTHON.py              # Python implementation used with Opacus
@@ -92,6 +91,8 @@ The Python and Cython/C++ backends implement the same mechanism using different 
 ├── compareSpeedParameters.py    # Sampling worker and buffer-size benchmarks
 ├── final_alpha_plot.py          # Quantization spacing and accuracy experiments
 ├── testExampleReport.py         # Example figures used in the thesis
+├── pytest.ini                   # pytest configuration
+├── .gitignore                   # Git exclusion rules
 └── README.md                    # Project documentation
 ```
 
