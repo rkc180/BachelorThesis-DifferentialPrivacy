@@ -81,8 +81,8 @@ The Python and Cython/C++ backends implement the same mechanism using different 
 .
 ├── pythonImp/                   # Python implementation of the mechanism
 ├── cythonImp/                   # Cython/C++ implementation of the mechanism
-│   ├── opacusCYTHON.pyx          # Cython implementation used with Opacus
-│   └── setup.py                  # Extension build configuration
+│   ├── opacusCYTHON.pyx         # Cython implementation used with Opacus
+│   └── setup.py                 # Extension build configuration
 ├── Testing/                     # Correctness tests and microbenchmarks
 │   ├── automatic/               # Automated correctness tests
 │   └── speedTests/              # Sampling and bit-buffer performance benchmarks
