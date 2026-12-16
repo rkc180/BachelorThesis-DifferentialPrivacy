@@ -44,12 +44,8 @@ The Cython implementation reduced the measured training-step overhead relative t
 | Category | Technologies |
 | --- | --- |
 | Languages | Python, Cython, C++ |
-| Python Libraries | NumPy, SciPy, PyTorch, torchvision, Opacus, torchcsprng, Matplotlib, pytest |
+| Python Libraries | NumPy, SciPy, PyTorch, Opacus, torchcsprng, Matplotlib, pytest |
 | Build Tools | setuptools, Cython, C/C++ toolchain |
-| Parallel Execution | Python multiprocessing, native threads in Cython |
-| Compute | CPU, GPU (PyTorch) |
-| Package Management | pip |
-| Version Control | Git |
 
 ## Architecture
 
