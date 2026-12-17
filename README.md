@@ -43,7 +43,7 @@ The Cython implementation reduced the measured training-step overhead relative t
 
 | Category | Technologies |
 | --- | --- |
-| Languages | Python, Cython, C++ |
+| Languages | Python, Cython |
 | Python Libraries | NumPy, SciPy, PyTorch, Opacus, torchcsprng, Matplotlib, pytest |
 | Build Tools | setuptools, Cython, C/C++ toolchain |
 
